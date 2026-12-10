@@ -12,7 +12,9 @@ EXPECTED_PINNED = {
     "pynndescent": "0.8.0",
 }
 OTHER_MODULES = ["numpy", "pandas", "openpyxl", "pyarrow", "scipy", "sklearn",
-                 "matplotlib", "seaborn", "tqdm", "PIL", "ipykernel", "hdbscan"]
+                 "matplotlib", "seaborn", "tqdm", "PIL", "ipykernel"]
+# 無くても動くもの（hdbscan は scikit-learn の HDBSCAN で代わりになる）
+OPTIONAL_MODULES = ["hdbscan"]
 
 
 def main() -> int:
@@ -35,6 +37,13 @@ def main() -> int:
             print(f"[OK] {name} {getattr(module, '__version__', '?')}")
         except Exception as error:  # 読み込めない理由をそのまま表示する
             problems.append(f"{name} を読み込めません: {error}")
+
+    for name in OPTIONAL_MODULES:
+        try:
+            importlib.import_module(name)
+            print(f"[OK] {name}（任意）")
+        except Exception:
+            print(f"[--] {name} はありません（任意。scikit-learn の HDBSCAN を使うので問題なし）")
 
     # 小さなデータで UMAP（numbaのコンパイルを含む）と HDBSCAN を実際に動かす
     import numpy as np

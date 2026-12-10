@@ -1,0 +1,5 @@
+# 管理者がシステムへ導入したライブラリ（requirements-admin.txt）と両立させるための制約
+# numba 0.63.1 は numpy 2.4 未満、umap-learn 0.6.0 は numpy 2.0 以上・scipy 1.13 以上・scikit-learn 1.6 以上が必要
+numpy>=2.0,<2.4
+scipy>=1.13
+scikit-learn>=1.6
