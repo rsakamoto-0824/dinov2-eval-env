@@ -1,0 +1,15 @@
+# Notebookが使う想定のライブラリ（元端末のバージョンが未確認のため固定していない）
+# 元端末で pip freeze を取得したら、このファイルをその値で固定する
+numpy
+pandas
+openpyxl
+pyarrow
+scipy
+scikit-learn
+matplotlib
+seaborn
+tqdm
+Pillow
+jupyter
+ipykernel
+hdbscan
