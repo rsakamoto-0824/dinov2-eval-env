@@ -70,6 +70,9 @@ Wafer ごとの Map 画像にし、DINOv2-S/14-reg（学習なし）で Wafer �
 2. Jupyter で Notebook を開き、カーネル「Python 3.14.8 (DINOv2評価)」で上から順に実行する。
 3. 結果は `notebooks/output/` に出る（特徴量の parquet・CSV、正規化パラメータ、設定、画像、マスク、図）。
 
+- 社内のWindows端末で実行する手順は [docs/run-guide/社内端末での実行手順書.html](docs/run-guide/社内端末での実行手順書.html) にあります
+  （ファイルの持ち込み、ライブラリの確認と不足分の導入、実行、結果の確認、困ったとき）。
+  不足分の導入では、管理者が入れた numba などと両立させるため `constraints-admin.txt` を使います。
 - 設定は Notebook 第1節の `Config` にまとめてあり、冒頭の「要確認事項」に実データで確かめるべき点を書いています。
 - 元のExcelは変更しません（実行前後のハッシュ値を比べて確認します）。
 - Notebook 本体は `tools/build_overlay_notebook.py` から作ります。中身を変えるときはこちらを編集し、

@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DINOv2評価Notebook（Overlay計測データの特徴量抽出）を社内のWindows端末で実行する手順書。">
+  <title>DINOv2評価Notebook 社内端末での実行手順書</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="procedure-guide.css">
+  <script src="procedure-guide.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main-content">本文へ移動</a>
+
+  <button id="toc-toggle" class="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
+    <span aria-hidden="true">☰</span> 目次
+  </button>
+
+  <aside id="sidebar" class="sidebar" aria-label="目次">
+    <div class="sidebar-header">
+      <p class="eyebrow">Internal Procedure</p>
+      <p class="sidebar-title">DINOv2評価Notebook</p>
+      <p class="sidebar-subtitle">社内端末での実行手順書</p>
+    </div>
+    <nav>
+      <ol class="toc-list">
+        <li><a href="#overview">1. 目的と対象</a></li>
+        <li><a href="#prerequisites">2. 作業前の確認</a></li>
+        <li><a href="#workflow">3. 全体の流れ</a></li>
+        <li><a href="#prepare-outside">4. 持ち込むファイルを用意する</a></li>
+        <li><a href="#setup">5. 社内端末の環境を整える</a></li>
+        <li><a href="#run">6. Notebookを実行する</a></li>
+        <li><a href="#verification">7. 完了確認</a></li>
+        <li><a href="#troubleshooting">8. 困ったとき</a></li>
+      </ol>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="status-dot" aria-hidden="true"></span>
+      社内利用
+    </div>
+  </aside>
+  <div id="sidebar-overlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+  <main id="main-content" class="main-content">
+    <header class="hero">
+      <div class="hero-content">
+        <p class="eyebrow">Operating Guide · Internal Use</p>
+        <h1>DINOv2評価Notebook<br><span>社内端末での実行手順書</span></h1>
+        <p class="hero-lead">
+          Overlay計測データ（Excel の RawData シート）から、DINOv2-S/14-reg で Wafer 単位の特徴量を取り出す Notebook を、
+          社内の Windows 端末で実行するための手順です。
+        </p>
+        <div class="hero-badges" aria-label="文書情報">
+          <span>対象端末: Windows 11 / Windows Server 2019</span>
+          <span>Python: 3.14.8</span>
+          <span>更新日: 2026/12/11</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============================================================ -->
+    <section id="overview" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">01</span>
+        <div>
+          <p class="section-kicker">Overview</p>
+          <h2>目的と対象</h2>
+        </div>
+      </div>
+      <p>
+        Notebook <code>notebooks/overlay_wafer_dinov2_features.ipynb</code> を社内端末で最後まで実行し、
+        実データで Wafer 単位の特徴量・画像・確認用グラフを出力するまでを説明します。
+        Notebook の中身（各節の処理）は Notebook 自体の説明を参照してください。
+      </p>
+
+      <div class="card-grid three-columns">
+        <article class="feature-card">
+          <span class="card-label">Audience</span>
+          <h3>対象者</h3>
+          <p>社内端末で Jupyter Notebook を実行する担当者。PowerShell にコマンドを貼り付けて実行できれば十分です。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Scope</span>
+          <h3>対象範囲</h3>
+          <p>必要なファイルの持ち込み、Python 環境の確認と準備、Notebook の実行、結果の確認。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Goal</span>
+          <h3>完了条件</h3>
+          <p>Notebook の最後に「すべての確認に合格しました」と表示され、<code>notebooks\output\</code> に結果が保存されている。</p>
+        </article>
+      </div>
+
+      <div class="callout info">
+        <div class="callout-icon" aria-hidden="true">i</div>
+        <div>
+          <h3>AI ツールは使いません</h3>
+          <p>
+            この手順は Codex・Claude Code・GitHub Copilot を使わずに進められます。
+            GitHub Copilot は従量課金のため、この作業には使わないでください。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="prerequisites" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">02</span>
+        <div>
+          <p class="section-kicker">Prerequisites</p>
+          <h2>作業前の確認</h2>
+        </div>
+      </div>
+
+      <h3>必要なもの</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>内容</th><th>どこで用意するか</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Python 3.14.8</td>
+              <td><code>C:\Program Files\Python314\python.exe</code>（システム全体に導入済み）</td>
+              <td>社内端末（導入済み）</td>
+            </tr>
+            <tr>
+              <td>管理者が導入したライブラリ</td>
+              <td>torch 2.9.0、torchvision 0.24.0、numba 0.63.1、llvmlite 0.46.0、umap-learn 0.6.0、pynndescent 0.8.0</td>
+              <td>社内端末（導入済み。<code>requirements-admin.txt</code> と同じ内容）</td>
+            </tr>
+            <tr>
+              <td>リポジトリ一式</td>
+              <td>Notebook・スクリプト・ライブラリ一覧（<code>dinov2-eval-env</code>）</td>
+              <td>社外の端末で取得して持ち込む（第4章）</td>
+            </tr>
+            <tr>
+              <td>DINOv2 一式</td>
+              <td><code>offline_bundle</code> フォルダ（プログラムと重み、約84MB）</td>
+              <td>社外の端末で作って持ち込む（第4章）。社内から GitHub と重みの配布元に接続できれば不要</td>
+            </tr>
+            <tr>
+              <td>入力 Excel</td>
+              <td>RawData シートのある Overlay 計測データ</td>
+              <td>社内端末</td>
+            </tr>
+            <tr>
+              <td>追加ライブラリのファイル（必要な場合だけ）</td>
+              <td>社内から pip でインストールできない場合の <code>wheels</code> フォルダ（約174MB）</td>
+              <td>社外の端末で取得して持ち込む（第4章）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ul class="check-list">
+        <li>ファイルの持ち込みは、社内の規定で認められた方法（承認済みの媒体・共有フォルダなど）で行えること。</li>
+        <li>作業フォルダとして <code>C:\work\dinov2-eval-env</code> のような短いパスを用意できること（Windows はパスが長すぎると失敗することがあります）。</li>
+        <li>作業フォルダに数GBの空きがあること（画像・特徴量の出力先になります）。</li>
+      </ul>
+
+      <div class="callout warning">
+        <div class="callout-icon" aria-hidden="true">!</div>
+        <div>
+          <h3>社内データを外へ出さない</h3>
+          <p>
+            入力 Excel と <code>notebooks\output\</code> の結果（画像・特徴量・グラフ）は社内データです。
+            GitHub への登録、社外の端末への持ち出しはしないでください。
+            リポジトリは <code>data/</code>・<code>output/</code>・Excel ファイルを登録しない設定にしてありますが、手作業でも注意してください。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="workflow" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">03</span>
+        <div>
+          <p class="section-kicker">Workflow</p>
+          <h2>全体の流れ</h2>
+        </div>
+      </div>
+      <div class="workflow">
+        <div class="workflow-step"><span>1</span><strong>持ち込み準備</strong><small>社外の端末で用意</small></div>
+        <div class="workflow-arrow" aria-hidden="true">→</div>
+        <div class="workflow-step"><span>2</span><strong>環境確認</strong><small>版と不足を確認</small></div>
+        <div class="workflow-arrow" aria-hidden="true">→</div>
+        <div class="workflow-step"><span>3</span><strong>データ確認</strong><small>第3節まで実行</small></div>
+        <div class="workflow-arrow" aria-hidden="true">→</div>
+        <div class="workflow-step"><span>4</span><strong>設定と実行</strong><small>最後まで実行</small></div>
+        <div class="workflow-arrow" aria-hidden="true">→</div>
+        <div class="workflow-step"><span>5</span><strong>結果確認</strong><small>出力を確認</small></div>
+      </div>
+      <p class="note">
+        2回目以降は、第5章までの準備は不要です。第6章の「入力 Excel を置く」から始めてください。
+      </p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="prepare-outside" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">04</span>
+        <div>
+          <p class="section-kicker">Preparation</p>
+          <h2>持ち込むファイルを用意する（社外の端末）</h2>
+        </div>
+      </div>
+      <p>インターネットにつながる社外の端末で行います。Windows・Mac のどちらでも構いません。</p>
+
+      <ol class="numbered-steps">
+        <li>
+          <div>
+            <strong>リポジトリを取得する</strong>
+            <p>
+              GitHub の <code>rsakamoto-0824/dinov2-eval-env</code>（Private）を開き、「Code」→「Download ZIP」で保存して展開します。
+              展開したフォルダ名 <code>dinov2-eval-env-main</code> は <code>dinov2-eval-env</code> に変えておきます。
+              Git が使える場合は次でも取得できます。
+            </p>
+            <div class="code-block" data-language="Shell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>git clone https://github.com/rsakamoto-0824/dinov2-eval-env.git</code></pre>
+            </div>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>DINOv2 一式を作る</strong>
+            <p>
+              リポジトリのフォルダで次を実行します（Python 3 があれば、追加ライブラリなしで動きます）。
+              <code>offline_bundle</code> フォルダに、版を固定したプログラム・重み・確認用のハッシュ値ができます。
+            </p>
+            <div class="code-block" data-language="Shell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>python scripts/make_offline_bundle.py</code></pre>
+            </div>
+            <p>「完成: …offline_bundle」と表示されれば成功です。</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>（必要な場合だけ）追加ライブラリのファイルを取得する</strong>
+            <p>
+              社内端末から pip でインストールできない場合に備えて、Windows 用のライブラリファイルをまとめて取得します。
+              社内から pip が使える場合は不要です。
+              <code>constraints-admin.txt</code> は、管理者が入れた numba などと両立する版（numpy 2.4 未満など）に絞るための指定です。
+            </p>
+            <div class="code-block" data-language="Shell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>python -m pip download -r requirements-notebook.txt -c constraints-admin.txt -d wheels --only-binary=:all: --platform win_amd64 --python-version 3.14 --implementation cp</code></pre>
+            </div>
+            <p><code>wheels</code> フォルダに約116個のファイル（約174MB）ができます（2026/12/10 時点）。</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>社内へ持ち込む</strong>
+            <p>
+              <code>dinov2-eval-env</code> フォルダ（中に <code>offline_bundle</code> を含む）と、必要なら <code>wheels</code> フォルダを、
+              社内の規定で認められた方法で社内端末へ移します。
+            </p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="setup" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">05</span>
+        <div>
+          <p class="section-kicker">Setup</p>
+          <h2>社内端末の環境を整える</h2>
+        </div>
+      </div>
+      <p>以降のコマンドは、すべて社内端末の PowerShell で実行します。フォルダは <code>C:\work\dinov2-eval-env</code> の例で書いています。</p>
+
+      <ol class="numbered-steps">
+        <li>
+          <div>
+            <strong>フォルダを置き、DINOv2 の重みが壊れていないか確かめる</strong>
+            <p>持ち込んだ <code>dinov2-eval-env</code> を <code>C:\work\</code> に置き、次を実行します。</p>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>cd C:\work\dinov2-eval-env
+Get-FileHash .\offline_bundle\dinov2_vits14_reg4_pretrain.pth -Algorithm SHA256</code></pre>
+            </div>
+            <p>
+              表示された Hash が <code>F433177089A681826F849F194ECE3BB48F4D63FB38D32FC837E3DC7A4E5641FB</code> と一致すれば正常です。
+            </p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>システムの Python でライブラリを確認する</strong>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>&amp; "C:\Program Files\Python314\python.exe" scripts\check_env.py
+&amp; "C:\Program Files\Python314\python.exe" -m jupyter lab --version</code></pre>
+            </div>
+            <p>
+              Python・固定版6つの版、その他のライブラリの読み込み、UMAP・HDBSCAN の試運転を確認します。
+              <strong>「すべて確認できました」と表示され、2行目で JupyterLab の版が出れば、手順3は飛ばして手順4へ</strong>進みます。
+              「問題」が表示された場合や JupyterLab が無い場合は手順3へ進みます。
+              hdbscan は任意です（無くても scikit-learn の HDBSCAN を使います）。
+            </p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>足りないライブラリを専用の環境に入れる（手順2で不足があった場合）</strong>
+            <p>
+              システムの Python は変更せず、作業フォルダの中に専用の環境（<code>.venv</code>）を作ります。
+              <code>--system-site-packages</code> を付けるので、管理者が入れた torch などはそのまま使われ、足りないものだけが入ります。
+              <code>constraints-system.txt</code> は、管理者が入れたライブラリの版を変えないための指定です。
+            </p>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>cd C:\work\dinov2-eval-env
+&amp; "C:\Program Files\Python314\python.exe" -m venv --system-site-packages .venv
+&amp; "C:\Program Files\Python314\python.exe" -m pip list --format=freeze | Out-File -Encoding ascii constraints-system.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-notebook.txt -c constraints-admin.txt -c constraints-system.txt</code></pre>
+            </div>
+            <p>
+              社内から pip でインストールできない場合は、最後の行の代わりに次を実行します
+              （第4章で用意した <code>wheels</code> を <code>C:\work\wheels</code> に置いた例）。
+            </p>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>.\.venv\Scripts\python.exe -m pip install --no-index --find-links C:\work\wheels -r requirements-notebook.txt -c constraints-admin.txt -c constraints-system.txt</code></pre>
+            </div>
+            <p>入れ終わったら、専用の環境で確認し直します。</p>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>.\.venv\Scripts\python.exe scripts\check_env.py</code></pre>
+            </div>
+            <p>
+              1行目の Python のパスが <code>…\dinov2-eval-env\.venv\…</code> になり、「すべて確認できました」と出れば完了です。
+              以降の手順では、<code>"C:\Program Files\Python314\python.exe"</code> の代わりに <code>.\.venv\Scripts\python.exe</code> を使います。
+            </p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>Jupyter に Python を登録する（カーネルの登録）</strong>
+            <p>手順2で問題がなかった場合はシステムの Python で、手順3を行った場合は専用の環境の Python で実行します。</p>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code># 手順2で問題がなかった場合
+&amp; "C:\Program Files\Python314\python.exe" -m ipykernel install --user --name dinov2-eval --display-name "Python 3.14.8 (DINOv2評価)"
+
+# 手順3を行った場合
+.\.venv\Scripts\python.exe -m ipykernel install --user --name dinov2-eval --display-name "Python 3.14.8 (DINOv2評価)"</code></pre>
+            </div>
+            <p>「Installed kernelspec dinov2-eval in …」と出れば完了です。Notebook はこの名前のカーネルを使う設定になっています。</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="callout tip">
+        <div class="callout-icon" aria-hidden="true">✓</div>
+        <div>
+          <h3>Activate.ps1 は使いません</h3>
+          <p>
+            専用の環境は <code>.\.venv\Scripts\python.exe</code> を直接呼び出して使います。
+            PowerShell のスクリプト実行の許可設定を変える必要はありません。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="run" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">06</span>
+        <div>
+          <p class="section-kicker">Run</p>
+          <h2>Notebookを実行する</h2>
+        </div>
+      </div>
+
+      <ol class="numbered-steps">
+        <li>
+          <div>
+            <strong>入力 Excel を置く</strong>
+            <p>
+              元の Excel を <code>C:\work\dinov2-eval-env\notebooks\data\overlay_rawdata.xlsx</code> という名前でコピーします
+              （<code>data</code> フォルダは作成します）。Notebook は Excel を読み取るだけで変更しません。
+            </p>
+            <p>コピーせずに元の場所のファイルを使う場合は、Jupyter を起動する PowerShell で、起動の前に場所を指定します。</p>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>$env:OVERLAY_EXCEL_PATH = "D:\data\overlay\2026-12_RawData.xlsx"</code></pre>
+            </div>
+            <p class="note">上のパスは例です。実際のファイルの場所に書き換えてください。指定は PowerShell の窓を閉じると消えます。</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>JupyterLab を起動して Notebook を開く</strong>
+            <div class="code-block" data-language="PowerShell">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>cd C:\work\dinov2-eval-env\notebooks
+&amp; "C:\Program Files\Python314\python.exe" -m jupyter lab</code></pre>
+            </div>
+            <p>
+              専用の環境を作った場合は 2行目を <code>..\.venv\Scripts\python.exe -m jupyter lab</code> にします。
+              ブラウザが開いたら <code>overlay_wafer_dinov2_features.ipynb</code> を開き、
+              右上のカーネル名が「Python 3.14.8 (DINOv2評価)」になっていることを確認します（違う場合はクリックして選び直します）。
+            </p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>第3節まで実行して、実データを確認する</strong>
+            <p>
+              冒頭の「要確認事項」を読み、第0節から順に <kbd>Shift</kbd>＋<kbd>Enter</kbd> で実行して、
+              「## 4. 有効測定点の抽出」の手前で止めます。次の表の点を確認してください。
+            </p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Notebook の表示</th><th>確認すること</th><th>違っていたら変える設定</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>第2節「読み込んだ列」</td>
+              <td>必要な列がすべてあるか。LotId などの追加列が読まれているか</td>
+              <td><code>OPTIONAL_METADATA_COLUMNS</code></td>
+            </tr>
+            <tr>
+              <td>第3節 数値列の範囲</td>
+              <td>座標が mm（±150 程度）、計測値が nm として妥当な大きさか。Target_PosX/Y が µm になっていないか</td>
+              <td><code>TARGET_POS_SCALE_TO_MM</code>（µm なら 0.001）</td>
+            </tr>
+            <tr>
+              <td>Type 別 Shot 数・Mark 数</td>
+              <td>Type ごとの Shot 数、Shot ごとの Mark 数（通常 4）が想定どおりか</td>
+              <td>—（確認のみ）</td>
+            </tr>
+            <tr>
+              <td>3-1 ステータスの表と「推定された有効らしいステータス値」</td>
+              <td>無効を表す値（例: −1）で計測値が 0 になっているか。推定と設定が違うと「要確認です」と表示されます</td>
+              <td><code>VALID_STATUS_VALUES</code>、<code>STATUS_COMBINE</code></td>
+            </tr>
+            <tr>
+              <td>「複数グループに出る Wafer ID」</td>
+              <td>同じ Wafer が複数の工程・日時に出る場合、別の Wafer として扱ってよいか</td>
+              <td><code>GROUP_KEYS</code></td>
+            </tr>
+            <tr>
+              <td>Field_PosR の差・重複行</td>
+              <td>Field_PosR と計算値の差が大きくないか。重複行の数</td>
+              <td><code>FIELD_POSR_TOLERANCE_MM</code>、<code>DUPLICATE_POLICY</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ol class="numbered-steps" start="4" style="counter-reset: steps 3;">
+        <li>
+          <div>
+            <strong>必要なら設定を変える</strong>
+            <p>
+              第1節の <code>CONFIG = Config()</code> の行に、変えたい設定だけを書きます。例えば次のようにします。
+            </p>
+            <div class="code-block" data-language="Python">
+              <button class="copy-button" type="button">コピー</button>
+              <pre><code>CONFIG = Config(
+    VALID_STATUS_VALUES={"StsX": (0,), "StsY": (0,)},
+    GROUP_KEYS=("Type", "Wafer", "Operation", "EqpId", "DateTime"),
+    DEVICE_PREFERENCE="cpu",
+    BATCH_SIZE=16,
+)</code></pre>
+            </div>
+            <p>よく変える設定は次のとおりです。</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>設定</th><th>初期値</th><th>内容</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>DEVICE_PREFERENCE</code></td><td><code>"auto"</code></td><td>CUDA → MPS → CPU の順で使えるものを選ぶ。結果を完全に再現したい場合は <code>"cpu"</code></td></tr>
+            <tr><td><code>BATCH_SIZE</code></td><td><code>16</code></td><td>一度にモデルへ渡す枚数。メモリが足りない場合は小さくする</td></tr>
+            <tr><td><code>INTERPOLATION_METHOD</code></td><td><code>"linear"</code></td><td><code>"none"</code>・<code>"nearest"</code>・<code>"linear"</code>・<code>"rbf"</code></td></tr>
+            <tr><td><code>FEATURE_MODE</code></td><td><code>"cls"</code></td><td><code>"cls"</code>・<code>"patch_mean"</code>・<code>"cls_patch_mean_concat"</code></td></tr>
+            <tr><td><code>WAFFER_RADIUS_MM</code></td><td><code>150.0</code></td><td>Wafer の半径。この半径以上の点は除外</td></tr>
+            <tr><td><code>SAVE_PATCH_TOKENS</code></td><td><code>True</code></td><td>Wafer ごとの patch token を保存する（1枚約0.4MB）。容量が足りなければ <code>False</code></td></tr>
+            <tr><td><code>TYPE_CENTERING</code></td><td><code>False</code></td><td><code>True</code> で Type ごとの平均を引いてから次元圧縮（Type 差を除いて比べる）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ol class="numbered-steps" start="5" style="counter-reset: steps 4;">
+        <li>
+          <div>
+            <strong>最初から最後まで実行する</strong>
+            <p>
+              メニューの「Kernel」→「Restart Kernel and Run All Cells…」を選びます。
+              画像化（第6節）と特徴抽出（第7節）は進み具合のバーが表示されます。
+              参考：検証用データ（24 Wafer、8,442行）では、Mac で通しの実行が約30秒でした。社内端末での所要時間は未計測です。
+            </p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="callout tip">
+        <div class="callout-icon" aria-hidden="true">✓</div>
+        <div>
+          <h3>見ておきたい結果</h3>
+          <p>
+            第9節の「マスク特徴量（レイアウトのみ）」との比較は、特徴量が Overlay の模様ではなく計測レイアウト（Type の違い）だけで分かれていないかの確認です。
+            マスクだけの特徴量でも Type が同じくらいよく分かれる場合は、Type 差はレイアウトによる可能性が高いので、
+            Type ごとに比べるか <code>TYPE_CENTERING=True</code> を試してください。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="verification" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">07</span>
+        <div>
+          <p class="section-kicker">Verification</p>
+          <h2>完了確認</h2>
+        </div>
+      </div>
+
+      <div class="checklist-grid">
+        <article>
+          <h3>結果の確認</h3>
+          <label><input type="checkbox"> 第12節に「すべての確認に合格しました」と表示された</label>
+          <label><input type="checkbox"> 「元Excelの変更」が「なし」になっている</label>
+          <label><input type="checkbox"> 「特徴量行数」が「Wafer数」から除外数を引いた数と同じ</label>
+          <label><input type="checkbox"> 「NaN/inf を含む特徴量行数」が 0</label>
+          <label><input type="checkbox"> 除外された Wafer があれば、第6節の一覧で理由を確認した</label>
+        </article>
+        <article>
+          <h3>終了時の確認</h3>
+          <label><input type="checkbox"> 下の出力ファイルが <code>notebooks\output\</code> にある</label>
+          <label><input type="checkbox"> 結果を GitHub や社外の端末へ出していない</label>
+          <label><input type="checkbox"> JupyterLab を閉じ、PowerShell で <kbd>Ctrl</kbd>＋<kbd>C</kbd> を押して終了した</label>
+        </article>
+      </div>
+
+      <h3>出力ファイル（<code>notebooks\output\</code>）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ファイル・フォルダ</th><th>内容</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>wafer_features.parquet</code> / <code>wafer_features.csv</code></td><td>1行 = 1 Wafer。Type・Wafer・工程・装置・日時、有効 Shot 数・Mark 数、画像のパス、モデル名、特徴量（<code>feature_0000</code> 以降）</td></tr>
+            <tr><td><code>token_features.npz</code></td><td>CLS・register・patch 平均・連結の全 token 特徴量</td></tr>
+            <tr><td><code>patch_tokens\</code></td><td>Wafer ごとの patch token（16×16×384）</td></tr>
+            <tr><td><code>normalization_params.json</code></td><td>画像化の正規化パラメータ（1・99 パーセンタイル）</td></tr>
+            <tr><td><code>processing_config.json</code></td><td>実行時の設定、入力ファイルのハッシュ値、ライブラリの版</td></tr>
+            <tr><td><code>feature_metadata.json</code></td><td>モデル、token の形、RGB の各チャネルの意味</td></tr>
+            <tr><td><code>wafer_images\</code> / <code>wafer_masks\</code></td><td>Wafer Map の RGB 画像と測定点マスク画像（PNG）</td></tr>
+            <tr><td><code>figures\</code></td><td>確認用グラフ（PNG）</td></tr>
+            <tr><td><code>wafer_clusters.csv</code></td><td>PCA・UMAP の座標と k-means・DBSCAN・HDBSCAN のクラスタ番号</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warning">
+        <div class="callout-icon" aria-hidden="true">!</div>
+        <div>
+          <h3>再実行すると上書きされます</h3>
+          <p>
+            同じ <code>output</code> フォルダに再実行すると、前の結果は上書きされます（古い画像が残ることもあります）。
+            結果を残したい場合は、実行前に <code>output</code> フォルダの名前を変えるか、<code>OUTPUT_DIR</code> を変えてください。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="troubleshooting" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">08</span>
+        <div>
+          <p class="section-kicker">Troubleshooting</p>
+          <h2>困ったとき</h2>
+        </div>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>check_env.py が「No module named 'torch'」などで止まる</summary>
+          <div><p>管理者が入れるライブラリ（torch など6つ）がシステムに入っていません。<code>requirements-admin.txt</code> を管理者に渡し、導入を依頼してください。</p></div>
+        </details>
+        <details>
+          <summary>check_env.py で版が「NG」になる</summary>
+          <div><p>管理者が入れた版が元端末と違います。結果が元端末と一致しなくなるため、管理者に <code>requirements-admin.txt</code> の版で入れ直すよう依頼してください。</p></div>
+        </details>
+        <details>
+          <summary>pip install が接続エラーになる</summary>
+          <div><p>社内から PyPI に接続できません。第4章の手順3で <code>wheels</code> を用意し、第5章の手順3の <code>--no-index --find-links</code> 付きのコマンドを使ってください。</p></div>
+        </details>
+        <details>
+          <summary>pip install が「ResolutionImpossible」「conflict」で止まる</summary>
+          <div><p>
+            新しく入れるライブラリが、管理者の入れた版と両立しません。<code>constraints-system.txt</code> を外して無理に入れると numba などが壊れるので、
+            エラーの文面（どのライブラリがどの版を求めているか）を控えて、管理者または保守担当に相談してください。
+          </p></div>
+        </details>
+        <details>
+          <summary>「DINOv2 を読み込めませんでした」と表示される</summary>
+          <div><p>
+            <code>offline_bundle</code> がリポジトリのフォルダの直下にあるか確認してください（<code>offline_bundle\dinov2\hubconf.py</code> と
+            <code>offline_bundle\dinov2_vits14_reg4_pretrain.pth</code> が必要です）。別の場所に置いた場合は、Jupyter を起動する前に
+            <code>$env:DINOV2_BUNDLE_DIR = "そのフォルダ"</code> を実行してください。
+          </p></div>
+        </details>
+        <details>
+          <summary>「Excelファイルが見つかりません」「シートがありません」「必要な列がありません」</summary>
+          <div><p>
+            ファイルの場所（<code>notebooks\data\overlay_rawdata.xlsx</code> または <code>OVERLAY_EXCEL_PATH</code>）、シート名（<code>RawData</code>）、
+            列名（大文字・小文字を含む）を確認してください。エラーにはシートにある列の一覧が表示されます。
+            シート名が違う場合は <code>SHEET_NAME</code> を変えます。
+          </p></div>
+        </details>
+        <details>
+          <summary>カーネル「Python 3.14.8 (DINOv2評価)」が一覧に出ない</summary>
+          <div><p>第5章の手順4をもう一度実行し、JupyterLab を一度終了（PowerShell で <kbd>Ctrl</kbd>＋<kbd>C</kbd>）してから起動し直してください。</p></div>
+        </details>
+        <details>
+          <summary>メモリ不足になる、または非常に遅い</summary>
+          <div><p><code>BATCH_SIZE</code> を 4 などに下げてください。容量が足りない場合は <code>SAVE_PATCH_TOKENS=False</code> にします。<code>NUM_WORKERS</code> は Windows では 0 のままにしてください（増やすと止まることがあります）。</p></div>
+        </details>
+        <details>
+          <summary>「xFormers is not available」という警告が出る</summary>
+          <div><p>速度を上げる追加部品が無いという意味で、結果には影響しません。そのまま進めてください。</p></div>
+        </details>
+        <details>
+          <summary>一部の Wafer が除外される</summary>
+          <div><p>有効な測定点が <code>MIN_VALID_POINTS_PER_WAFER</code>（初期値 3）未満の Wafer は画像にできないため除外されます。第6節の一覧で理由を確認し、ステータスの判定が厳しすぎないかも見直してください。</p></div>
+        </details>
+        <details>
+          <summary>グラフの日本語が「□」になる</summary>
+          <div><p>Notebook は Yu Gothic・Meiryo などを自動で探して使います。どれも無い端末では日本語が表示されませんが、計算結果には影響しません。</p></div>
+        </details>
+      </div>
+
+      <div class="callout info">
+        <div class="callout-icon" aria-hidden="true">i</div>
+        <div>
+          <h3>解決しない場合</h3>
+          <p>
+            エラーが出たセルの番号（第何節か）、表示されたエラーの最後の数行、実行した日時を控えて相談してください。
+            社内データの値や画像は、相談先が社内の担当者である場合を除き、貼り付けないでください。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="page-footer">
+      <p>DINOv2評価Notebook 社内端末での実行手順書 · dinov2-eval-env/docs/run-guide</p>
+      <p>更新日: 2026/12/11 · 版: 1.0</p>
+    </footer>
+  </main>
+
+  <button id="back-to-top" class="back-to-top" type="button" aria-label="ページ上部へ戻る">
+    <span aria-hidden="true">↑</span>
+    トップへ戻る
+  </button>
+</body>
+</html>
