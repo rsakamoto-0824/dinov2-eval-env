@@ -2,3 +2,10 @@
 offline_bundle/
 __pycache__/
 .ipynb_checkpoints/
+# 実行結果と入力データ（社内データを登録しないため）
+output/
+data/
+notebooks/output/
+notebooks/data/
+*.xlsx
+*.xlsm

@@ -61,6 +61,22 @@ from load_dinov2 import load_dinov2
 model = load_dinov2()          # Macで速くしたい場合は load_dinov2("mps")
 ```
 
+## Overlay計測データの特徴量抽出Notebook
+
+`notebooks/overlay_wafer_dinov2_features.ipynb` は、Excel の RawData シート（Wafer・Shot・Mark 単位の Overlay 計測値）を
+Wafer ごとの Map 画像にし、DINOv2-S/14-reg（学習なし）で Wafer 単位の特徴量を取り出します。
+
+1. 入力Excelを `notebooks/data/overlay_rawdata.xlsx` に置くか、環境変数 `OVERLAY_EXCEL_PATH` で場所を指定する。
+2. Jupyter で Notebook を開き、カーネル「Python 3.14.8 (DINOv2評価)」で上から順に実行する。
+3. 結果は `notebooks/output/` に出る（特徴量の parquet・CSV、正規化パラメータ、設定、画像、マスク、図）。
+
+- 設定は Notebook 第1節の `Config` にまとめてあり、冒頭の「要確認事項」に実データで確かめるべき点を書いています。
+- 元のExcelは変更しません（実行前後のハッシュ値を比べて確認します）。
+- Notebook 本体は `tools/build_overlay_notebook.py` から作ります。中身を変えるときはこちらを編集し、
+  `.venv/bin/python tools/build_overlay_notebook.py` で作り直してください（Notebook は実行結果なしで保存）。
+- `data/`・`output/` と Excel ファイルは `.gitignore` で登録対象から外しています。社内データを登録しないためです。
+- このMacでは実データがないため、列名を合わせた検証用データ（リポジトリには含めない）で最後まで動くことだけを確認しています。
+
 ## 社内ネットワークで取得できない場合（重みの持ち込み）
 
 torch.hub は「GitHubからコード」「dl.fbaipublicfiles.com から重み（約84MB）」の2つを取りに行きます。
