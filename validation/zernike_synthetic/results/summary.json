@@ -1,0 +1,65 @@
+{
+  "n_wafers": 10000,
+  "n_classes": 20,
+  "best_dinov2_feature": "DINOv2[nearest] patch_mean",
+  "best_umap": {
+    "n_neighbors": 30,
+    "min_dist": 0.0,
+    "n_components": 10,
+    "metric": "euclidean",
+    "pre_pca": true
+  },
+  "best_hdbscan": {
+    "min_cluster_size": 100,
+    "min_samples": 1,
+    "cluster_selection_method": "eom"
+  },
+  "stability_ARI_mean": 0.5219854039032157,
+  "stability_ARI_sd": 0.07174176248244335,
+  "best_ARI": 0.574816270966051,
+  "best_NMI": 0.6863848180139038,
+  "best_majority_accuracy": 0.6723,
+  "best_noise_fraction": 0.2555,
+  "best_n_clusters": 30,
+  "best_classes_found": 20,
+  "step4_best_variant": "DINOv2[linear σ16] cls",
+  "step4_best": {
+    "features": "DINOv2[linear σ16] cls",
+    "umap_n_neighbors": 30,
+    "umap_n_components": 10,
+    "hdbscan_min_cluster_size": 100,
+    "hdbscan_min_samples": 1,
+    "hdbscan_method": "eom",
+    "ARI": 0.7780838772191017,
+    "ARI_non_noise": 0.8688122316806791,
+    "NMI": 0.8228306974990572,
+    "majority_accuracy": 0.8558,
+    "noise_fraction": 0.0977,
+    "n_clusters": 25,
+    "classes_found": 20
+  },
+  "final": {
+    "features": "DINOv2[linear σ32] patch_mean",
+    "umap": {
+      "n_neighbors": 30,
+      "min_dist": 0.0,
+      "n_components": 10,
+      "metric": "euclidean",
+      "pre_pca": true
+    },
+    "hdbscan": {
+      "min_cluster_size": 300,
+      "min_samples": 5,
+      "cluster_selection_method": "leaf"
+    },
+    "ARI": 0.8973961579978126,
+    "ARI_non_noise": 0.9201242561840717,
+    "NMI": 0.9331509960889175,
+    "majority_accuracy": 0.9122,
+    "noise_fraction": 0.0254,
+    "n_clusters": 19,
+    "classes_found": 19,
+    "stability_ARI_mean": 0.8970381246174682,
+    "stability_ARI_sd": 0.006858402620182111
+  }
+}

@@ -9,3 +9,6 @@ notebooks/output/
 notebooks/data/
 *.xlsx
 *.xlsm
+
+# 合成データ検証の大きな中間ファイル
+validation/zernike_synthetic/work/

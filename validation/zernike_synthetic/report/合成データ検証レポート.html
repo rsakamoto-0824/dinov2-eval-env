@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Zernike多項式で作った正解つき合成Wafer 1万枚で、DINOv2特徴量・UMAP・HDBSCANがモードの組み合わせを見分けられるかを確かめた検証レポート。">
+  <title>DINOv2・UMAP・HDBSCAN 合成データ検証レポート</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="procedure-guide.css">
+  <script src="procedure-guide.js" defer></script>
+  <style>
+    /* レポート用の追加（図と数値の強調） */
+    figure { margin: 18px 0; }
+    figure img { display: block; max-width: 100%; height: auto; border: 1px solid #d9e0ea; border-radius: 8px; background: #fff; }
+    figcaption { margin-top: 6px; font-size: 13px; color: #4a5a70; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tr.best td { background: #eef6ee; font-weight: 600; }
+    .key-number { font-size: 22px; font-weight: 700; color: #10233f; display: block; }
+  </style>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main-content">本文へ移動</a>
+
+  <button id="toc-toggle" class="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
+    <span aria-hidden="true">☰</span> 目次
+  </button>
+
+  <aside id="sidebar" class="sidebar" aria-label="目次">
+    <div class="sidebar-header">
+      <p class="eyebrow">Validation Report</p>
+      <p class="sidebar-title">合成データ検証</p>
+      <p class="sidebar-subtitle">DINOv2 × UMAP × HDBSCAN</p>
+    </div>
+    <nav>
+      <ol class="toc-list">
+        <li><a href="#summary">1. 結論</a></li>
+        <li><a href="#design">2. 検証の作り方</a></li>
+        <li><a href="#extraction">3. モードは特徴量に入っているか</a></li>
+        <li><a href="#clustering">4. そのままのクラスタリング</a></li>
+        <li><a href="#preprocessing">5. 平滑化による改善</a></li>
+        <li><a href="#hyperparameters">6. ハイパーパラメータの評価</a></li>
+        <li><a href="#recommendation">7. 推奨条件</a></li>
+        <li><a href="#limitations">8. 注意点と残課題</a></li>
+        <li><a href="#reproduce">9. 再実行の方法</a></li>
+      </ol>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="status-dot" aria-hidden="true"></span>
+      合成データのみ使用
+    </div>
+  </aside>
+  <div id="sidebar-overlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+  <main id="main-content" class="main-content">
+    <header class="hero">
+      <div class="hero-content">
+        <p class="eyebrow">Validation Report · Synthetic Data</p>
+        <h1>Zernike合成Waferによる検証<br><span>DINOv2特徴量・UMAP・HDBSCANの答え合わせ</span></h1>
+        <p class="hero-lead">
+          どのZernikeモードを組み合わせたかが分かっている合成Wafer 1万枚を作り、DINOv2-S/14-regの特徴量から
+          UMAPで次元を圧縮し、HDBSCANでクラスタ化したときに、元の組み合わせをどこまで当てられるかを調べました。
+        </p>
+        <div class="hero-badges" aria-label="文書情報">
+          <span>Wafer: 10,000枚 / 正解20クラス</span>
+          <span>モデル: dinov2_vits14_reg（重み固定）</span>
+          <span>作成日: 2026/12/11</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============================================================ -->
+    <section id="summary" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">01</span>
+        <div>
+          <p class="section-kicker">Summary</p>
+          <h2>結論</h2>
+        </div>
+      </div>
+
+      <div class="card-grid three-columns">
+        <article class="feature-card">
+          <span class="card-label">Extraction</span>
+          <h3>モードは抽出できる</h3>
+          <p><span class="key-number">AUC 平均 0.99</span>16モードすべてで、特徴量から「そのモードが入っているか」を見分けられました（最も低いX:Z7でも0.90）。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Clustering</span>
+          <h3>平滑化すれば分けられる</h3>
+          <p><span class="key-number">ARI 0.90 / 正解率 91%</span>画像をなめらかにしてから特徴量を取ると、20クラス中19クラスを見つけました。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Caution</span>
+          <h3>そのままだと崩れる</h3>
+          <p><span class="key-number">ARI 0.01〜0.57</span>平滑化なしでは、模様の種類よりノイズの大きさでWaferが並んでしまいます。</p>
+        </article>
+      </div>
+
+      <ul>
+        <li><strong>DINOv2の特徴量には、Zernikeモードの情報がきちんと入っています。</strong>
+          線形回帰で各モードの係数を当てると、決定係数（R²）は平均0.70〜0.87でした。ロジスティック回帰でクラスを当てると正解率96〜99%です。</li>
+        <li><strong>ただし、特徴量の中で一番大きく動く成分は、Waferごとのノイズの大きさです</strong>（第1主成分とノイズの標準偏差の相関0.88）。
+          UMAPとHDBSCANはこの成分に引っ張られ、平滑化なしではARIが最良でも0.57に留まりました。
+          ARIは正解との一致度で、1が完全一致、0がでたらめと同じです。</li>
+        <li><strong>補間した画像をガウス平滑化（σ = 24〜32画素、約32〜43mm）してからDINOv2に入れると、ARIは0.90まで上がります。</strong>
+          乱数を5通り変えてもARIは0.897 ± 0.007で安定していました。</li>
+        <li>UMAPは <code>n_neighbors=30, min_dist=0.0, n_components=10</code>、HDBSCANは <code>min_cluster_size=200〜300, min_samples=5, leaf</code> が最良でした。
+          <code>min_dist</code> を0.1以上にすると大きく崩れます。</li>
+        <li>見分けにくかったのは <strong>「−X:Z3」と「−X:Z3 + −X:Z7」</strong> の組です。Z7（コマ）はZ3（傾き）と似た形を含むため、1つのクラスタにまとまりました。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="design" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">02</span>
+        <div>
+          <p class="section-kicker">Design</p>
+          <h2>検証の作り方</h2>
+        </div>
+      </div>
+
+      <h3>合成Waferの作り方</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>項目</th><th>設定</th></tr></thead>
+          <tbody>
+            <tr><td>Wafer</td><td>直径300mm、10,000枚。全Waferで同じ計測点の配置（Shot 71個 × Mark 4点 = 280点、ピッチ26×33mm）</td></tr>
+            <tr><td>モード</td><td>Fringe Zernike Z2〜Z9（傾き・デフォーカス・非点・コマ・球面）を measX・measY に別々に入れる → 16モード（例「X:Z4」）</td></tr>
+            <tr><td>正解クラス</td><td>モードの組み合わせ20通り（1モード6通り、2モード8通り、3モード6通り）。全16モードが1回以上出るように選び、各クラス500枚。符号はクラスごとに固定（例「−Y:Z6」）</td></tr>
+            <tr><td>係数の大きさ</td><td>Waferごとに 3〜8nm の一様乱数</td></tr>
+            <tr><td>ノイズ</td><td>点ごとに独立な正規ノイズ。標準偏差はWaferごとに 0.5〜4.0nm の一様乱数</td></tr>
+            <tr><td>じゃまな成分</td><td>全16モードに標準偏差0.5nmの小さな係数、X・Yに標準偏差1nmのずれを全Waferで加える（現実の弱い成分の代わり）</td></tr>
+            <tr><td>SNR</td><td>クラスの信号のRMS ÷ ノイズの標準偏差。中央値1.0（0.19〜7.5）で、半分のWaferはノイズが信号と同じかそれ以上</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        正解表 <code>results/answer_key.csv</code> には、Waferごとのクラス、入れたモードと係数、ノイズの大きさ、SNRが入っています。
+        クラスの一覧は <code>results/classes.json</code> です。
+      </p>
+
+      <figure>
+        <img src="../results/figures/01_class_examples.png" alt="20クラスそれぞれの代表Waferの画像。R=measX、G=measY、B=大きさ" width="1650" height="1452" loading="lazy">
+        <figcaption>図1　各クラスの例（DINOv2に入れるRGB画像そのもの。R=measX、G=measY、B=大きさ）。SNRが低いWaferでは、Shotごとの三角形の模様（ノイズを補間したもの）が目立ちます。</figcaption>
+      </figure>
+
+      <h3>画像化と特徴抽出</h3>
+      <p>
+        Notebook（<code>notebooks/overlay_wafer_dinov2_features.ipynb</code>）と同じ規則で224×224画素の画像にしました。
+        linear補間の結果がNotebookで使う <code>scipy.interpolate.griddata</code> と一致すること（差は最大7×10<sup>−15</sup>nm）を確かめています。
+        DINOv2は重みを固定したまま使い、CLS token、patch tokenの平均、register tokenの平均を保存しました。処理速度はMac（MPS）で1万枚あたり約3分です。
+      </p>
+
+      <h3>比べた相手</h3>
+      <ul>
+        <li><strong>Zernike係数の当てはめ</strong>：計測点にZ1〜Z16を最小二乗で当てはめた32個の係数。答えの形を知っている場合の上限の目安です。</li>
+        <li><strong>縮小画像の画素</strong>：同じ画像を28×28画素に縮め、主成分分析で50次元にしたもの。DINOv2を使わない場合の目安です。</li>
+      </ul>
+
+      <h3>答え合わせの指標</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>指標</th><th>意味</th></tr></thead>
+          <tbody>
+            <tr><td>ARI（調整ランド指数）</td><td>クラスタと正解クラスの一致度。1が完全一致、0がでたらめ。HDBSCANのノイズ（−1）は1枚ずつ別のクラスタとして数え、甘くしない</td></tr>
+            <tr><td>正解率（多数決）</td><td>各クラスタを、その中で一番多い正解クラスに対応させたときに正しく入ったWaferの割合。ノイズは不正解</td></tr>
+            <tr><td>ノイズ率</td><td>HDBSCANがどのクラスタにも入れなかったWaferの割合</td></tr>
+            <tr><td>R²・AUC</td><td>特徴量から各モードの係数を線形回帰で当てたときの決定係数と、モードの有無の見分けやすさ（5分割の交差検証）</td></tr>
+            <tr><td>kNN正解率</td><td>近い10枚の多数決でクラスを当てたときの正解率（5分割の交差検証）。UMAPを使わない場合の分かれやすさ</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="extraction" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">03</span>
+        <div>
+          <p class="section-kicker">Extraction</p>
+          <h2>モードは特徴量に入っているか</h2>
+        </div>
+      </div>
+      <p>特徴量から各モードを線形に読み出せるかを調べました（平滑化なし）。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">次元</th><th class="num">R² 平均</th><th class="num">R² 最小</th><th class="num">AUC 平均</th><th class="num">kNN正解率</th><th class="num">ロジスティック正解率</th></tr></thead>
+          <tbody>
+            <tr><td>DINOv2 linear補間 CLS</td><td class="num">384</td><td class="num">0.70</td><td class="num">0.47</td><td class="num">0.986</td><td class="num">0.77</td><td class="num">0.96</td></tr>
+            <tr><td>DINOv2 linear補間 patch平均</td><td class="num">384</td><td class="num">0.71</td><td class="num">0.50</td><td class="num">0.987</td><td class="num">0.80</td><td class="num">0.96</td></tr>
+            <tr><td>DINOv2 nearest補間 CLS+patch平均</td><td class="num">768</td><td class="num">0.82</td><td class="num">0.65</td><td class="num">0.997</td><td class="num">0.88</td><td class="num">0.98</td></tr>
+            <tr><td>DINOv2 補間なし CLS+patch平均</td><td class="num">768</td><td class="num">0.91</td><td class="num">0.83</td><td class="num">0.999</td><td class="num">0.82</td><td class="num">0.98</td></tr>
+            <tr><td>比較：縮小画像の画素</td><td class="num">50</td><td class="num">0.96</td><td class="num">0.91</td><td class="num">1.000</td><td class="num">0.98</td><td class="num">1.00</td></tr>
+            <tr><td>比較：Zernike係数の当てはめ</td><td class="num">32</td><td class="num">0.96</td><td class="num">0.92</td><td class="num">1.000</td><td class="num">0.99</td><td class="num">1.00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <img src="../results/figures/03_mode_probe.png" alt="モードごとの係数の決定係数と有無のAUCの棒グラフ" width="1356" height="477" loading="lazy">
+        <figcaption>図2　モードごとの読み出しやすさ。Z7（Xコマ・Yコマ）とZ2（傾き）が比較的読みにくく、Z3・Z4・Z5は読みやすい。</figcaption>
+      </figure>
+      <div class="callout info">
+        <div class="callout-icon" aria-hidden="true">i</div>
+        <div>
+          <h3>読み取れること</h3>
+          <p>
+            どの特徴量でも、16モードの有無をAUC 0.90以上（平均0.99）で見分けられ、DINOv2が面内傾向の違いを捉えていることが分かります。最も見分けにくいのはX:Z7（Xコマ）で、linear補間のCLSでは0.90でした。
+            ただし、線形に読み出しやすいのは比較用の画素やZernike係数の方です。DINOv2の特徴量は、モード以外の情報（ノイズの模様）も多く含みます。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="clustering" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">04</span>
+        <div>
+          <p class="section-kicker">Clustering</p>
+          <h2>そのままのクラスタリング</h2>
+        </div>
+      </div>
+      <p>
+        平滑化なしの特徴量に UMAP（<code>n_neighbors=30, min_dist=0.0, n_components=10</code>、前処理として標準化と主成分分析で50次元）と
+        HDBSCAN をかけた結果です。各特徴量について、HDBSCANは手順3で最良だった条件にそろえています。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">ARI</th><th class="num">正解率</th><th class="num">ノイズ率</th><th class="num">クラスタ数</th></tr></thead>
+          <tbody>
+            <tr><td>DINOv2 linear補間 CLS</td><td class="num">0.01</td><td class="num">9%</td><td class="num">0%</td><td class="num">2</td></tr>
+            <tr><td>DINOv2 linear補間 patch平均</td><td class="num">0.30</td><td class="num">38%</td><td class="num">33%</td><td class="num">18</td></tr>
+            <tr class="best"><td>DINOv2 nearest補間 patch平均</td><td class="num">0.57</td><td class="num">67%</td><td class="num">26%</td><td class="num">30</td></tr>
+            <tr><td>DINOv2 補間なし CLS+patch平均</td><td class="num">0.38</td><td class="num">49%</td><td class="num">24%</td><td class="num">22</td></tr>
+            <tr><td>比較：縮小画像の画素</td><td class="num">0.96</td><td class="num">98%</td><td class="num">1%</td><td class="num">20</td></tr>
+            <tr><td>比較：Zernike係数の当てはめ</td><td class="num">0.98</td><td class="num">99%</td><td class="num">1%</td><td class="num">20</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <img src="../results/figures/04_umap2d_dinov2.png" alt="平滑化なしのDINOv2特徴量のUMAP二次元図。中央に多くのクラスが混ざっている" width="1182" height="547" loading="lazy">
+        <figcaption>図3　平滑化なし（nearest補間・patch平均）のUMAP 2次元図。左が正解クラス、右がHDBSCANの結果。SNRが高いWaferは外側へ細長く伸びて分かれ、SNRが低いWaferは中央で混ざっています。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/07_snr_accuracy.png" alt="SNRごとの正解率の折れ線グラフ" width="761" height="473" loading="lazy">
+        <figcaption>図4　SNRごとの正解率（平滑化なし）。SNR 1.5以上ではUMAP+HDBSCANでも94%以上当たりますが、SNR 0.5未満では19%です。</figcaption>
+      </figure>
+      <div class="callout warning">
+        <div class="callout-icon" aria-hidden="true">!</div>
+        <div>
+          <h3>崩れる理由</h3>
+          <p>
+            DINOv2の特徴量の第1主成分（全体の変動の約25%）は、Waferごとのノイズの標準偏差と相関0.88でした。
+            ノイズを補間した「Shotごとの三角形の模様」が、DINOv2にとってはモードの違いよりも目立つ特徴になっています。
+            そのためUMAPでは、Waferが「ノイズの大きさ」の順に放射状に並び、ノイズの大きいWaferほど中央で混ざります。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="preprocessing" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">05</span>
+        <div>
+          <p class="section-kicker">Preprocessing</p>
+          <h2>平滑化による改善</h2>
+        </div>
+      </div>
+      <p>
+        linear補間の画像を、値のある範囲の中だけでガウス平滑化してからDINOv2に入れました（範囲外の黒い部分は混ぜません）。
+        σは画素単位で、1画素は約1.34mmです。あわせて、patch tokenを4×4の区画ごとに平均した「場所の情報を残す特徴量」（6,144次元）も試しました。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>σ（画素）</th><th>特徴量</th><th class="num">R² 平均</th><th class="num">kNN正解率</th><th class="num">ノイズとの相関</th><th class="num">ARI</th><th class="num">正解率</th><th class="num">ノイズ率</th></tr></thead>
+          <tbody>
+            <tr><td>0</td><td>patch平均</td><td class="num">0.71</td><td class="num">0.80</td><td class="num">0.88</td><td class="num">0.30</td><td class="num">38%</td><td class="num">33%</td></tr>
+            <tr><td>4</td><td>patch平均</td><td class="num">0.73</td><td class="num">0.84</td><td class="num">0.87</td><td class="num">0.42</td><td class="num">53%</td><td class="num">26%</td></tr>
+            <tr><td>8</td><td>patch平均</td><td class="num">0.77</td><td class="num">0.90</td><td class="num">0.90</td><td class="num">0.49</td><td class="num">62%</td><td class="num">21%</td></tr>
+            <tr><td>16</td><td>CLS</td><td class="num">0.82</td><td class="num">0.95</td><td class="num">0.78</td><td class="num">0.78</td><td class="num">86%</td><td class="num">10%</td></tr>
+            <tr><td>24</td><td>CLS</td><td class="num">0.86</td><td class="num">0.97</td><td class="num">0.09</td><td class="num">0.83</td><td class="num">87%</td><td class="num">1%</td></tr>
+            <tr class="best"><td>32</td><td>patch平均</td><td class="num">0.87</td><td class="num">0.98</td><td class="num">0.39</td><td class="num">0.84</td><td class="num">87%</td><td class="num">1%</td></tr>
+            <tr><td>16</td><td>4×4区画（場所つき）</td><td class="num">0.76</td><td class="num">0.69</td><td class="num">0.10</td><td class="num">0.00</td><td class="num">8%</td><td class="num">1%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">ARI・正解率は UMAP <code>nn=30, md=0, nc=10</code>、HDBSCAN <code>mcs=100, ms=1, eom</code> にそろえた値です。HDBSCANを調整した最終値は第6章を参照してください。</p>
+      <figure>
+        <img src="../results/figures/09_preprocessing_variants.png" alt="平滑化の強さごとのARI、kNN正解率、ノイズとの相関" width="1760" height="440" loading="lazy">
+        <figcaption>図5　平滑化の強さ（σ 0〜16）と結果。σを大きくするほどARIとkNN正解率が上がります。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/11_mode_r2_by_sigma.png" alt="σ16、24、32でのモードごとの決定係数" width="1186" height="412" loading="lazy">
+        <figcaption>図6　σ 16・24・32でのモードごとのR²。ほとんどのモードはσが大きいほど読みやすくなりますが、Z9（球面）だけはσ 24を超えると下がり始めます。</figcaption>
+      </figure>
+      <div class="callout tip">
+        <div class="callout-icon" aria-hidden="true">✓</div>
+        <div>
+          <h3>読み取れること</h3>
+          <ul>
+            <li>平滑化で点ごとのノイズの模様が消え、DINOv2の特徴量が「面内傾向の形」を表すようになります。</li>
+            <li>今回のモード（Z2〜Z9）はWafer全体に広がるなめらかな形なので、σ 32画素（約43mm）まで強めても失われる情報が少なく済みました。</li>
+            <li>ただし、より細かい形を持つZ9はσ 24を超えると読みにくくなり始めます。高次のモードや、Shot内の細かい傾向を見たい場合は、強すぎる平滑化は逆効果です。</li>
+            <li>4×4区画の特徴量は、次元が6,144と大きすぎて標準化後に重要でない成分が増え、UMAP・HDBSCANではまったく分かれませんでした。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="hyperparameters" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">06</span>
+        <div>
+          <p class="section-kicker">Hyperparameters</p>
+          <h2>ハイパーパラメータの評価</h2>
+        </div>
+      </div>
+
+      <h3>UMAP</h3>
+      <p>
+        平滑化なしで最良だった特徴量（nearest補間・patch平均）で、<code>n_neighbors</code> {10, 30, 100, 200} × <code>min_dist</code> {0, 0.1, 0.5} ×
+        <code>n_components</code> {2, 10} を総当たりしました。HDBSCANは既定の条件（<code>mcs=100, ms=10, eom</code>）です。
+      </p>
+      <figure>
+        <img src="../results/figures/05_umap_grid.png" alt="UMAPのn_neighborsとmin_distごとのARIのヒートマップ" width="1007" height="418" loading="lazy">
+        <figcaption>図7　UMAPの条件ごとのARI。<code>min_dist=0</code> と <code>n_components=10</code> が良く、<code>min_dist=0.1</code> 以上や2次元では大きく下がります。</figcaption>
+      </figure>
+      <ul>
+        <li><strong>min_dist は 0.0</strong>：0.1以上にすると点が広がり、HDBSCANが密度の差を見つけられなくなって、クラスタが2〜5個にまとまってしまいます。</li>
+        <li><strong>n_components は 10</strong>：2次元に落とすと情報が足りません。2次元は図を見るためだけに使い、クラスタリングには10次元を使います。手順4では5・10・20次元を比べ、10と20がほぼ同じでした。</li>
+        <li><strong>n_neighbors は 10〜30</strong>：100以上では細かいクラスが隣のクラスとつながります。</li>
+        <li>主成分分析で50次元にしてからUMAPに入れても、入れなくても、ほぼ同じでした（ARI 0.57 と 0.59）。距離を余弦距離にしても差はありません（0.55）。計算が速いので、主成分分析ありを推奨します。</li>
+      </ul>
+
+      <h3>HDBSCAN</h3>
+      <p>最終条件（σ 32画素・patch平均、UMAP <code>nn=30, md=0, nc=10</code>）の埋め込みで、<code>min_cluster_size</code> {50, 100, 200, 300} × <code>min_samples</code> {1, 5, 10, 25} × 選び方 {eom, leaf} を比べました。</p>
+      <figure>
+        <img src="../results/figures/12_final_hdbscan_grid.png" alt="HDBSCANのmin_cluster_sizeとmin_samplesごとのARIのヒートマップ" width="1320" height="418" loading="lazy">
+        <figcaption>図8　HDBSCANの条件ごとのARI（左 eom、右 leaf）。leafで <code>min_cluster_size</code> 200〜300 がARI 0.89〜0.90と最良かつ安定しています。</figcaption>
+      </figure>
+      <ul>
+        <li><strong>min_cluster_size は「1クラスの想定枚数の半分程度」</strong>：今回は1クラス500枚なので、leafでは200〜300が最良でした。leafで小さくしすぎる（50）と1クラスが細かく割れ、クラスタが最大68個に増えます（ARI 0.30）。実データでは「見つけたい傾向が最低何枚あれば意味があるか」で決めます。</li>
+        <li><strong>min_samples は 5〜10</strong>：結果への影響は小さく（ARI 0.89〜0.90）、1にするとノイズ率が下がる代わりにクラスタ数がぶれやすくなります。</li>
+        <li><strong>選び方は leaf</strong>：eomは大きなクラスタを選びやすく、似たクラスをまとめてしまう傾向がありました（クラスタ16〜21個、ARI 0.76〜0.86）。平滑化なしの特徴量では、eomとleafの差はほとんどありません（ARI 0.57 と 0.57）。</li>
+      </ul>
+
+      <h3>最終結果と安定性</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>項目</th><th class="num">値</th></tr></thead>
+          <tbody>
+            <tr><td>ARI（UMAPの乱数5通りの平均 ± 標準偏差）</td><td class="num">0.897 ± 0.007</td></tr>
+            <tr><td>ノイズを除いたARI</td><td class="num">0.92</td></tr>
+            <tr><td>NMI（正規化相互情報量）</td><td class="num">0.93</td></tr>
+            <tr><td>正解率（多数決）</td><td class="num">91%</td></tr>
+            <tr><td>ノイズ率</td><td class="num">2.5%</td></tr>
+            <tr><td>クラスタ数 / 見つかった正解クラス</td><td class="num">19 / 20</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <img src="../results/figures/14_final_umap2d.png" alt="平滑化後のDINOv2特徴量のUMAP二次元図。クラスごとに島に分かれている" width="1130" height="546" loading="lazy">
+        <figcaption>図9　平滑化後（σ 32・patch平均）のUMAP 2次元図。ほとんどのクラスが離れた島になっています（図3と比較）。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/13_final_snr_accuracy.png" alt="平滑化前後のSNRごとの正解率" width="761" height="471" loading="lazy">
+        <figcaption>図10　SNRごとの正解率。SNR 0.5未満でも77%（平滑化なしでは19%）、SNR 0.75以上では93%前後です。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/14_final_contingency.png" alt="正解クラスとクラスタの対応表のヒートマップ" width="1123" height="687" loading="lazy">
+        <figcaption>図11　正解クラスとクラスタの対応。「−X:Z3」と「−X:Z3 + −X:Z7」が同じクラスタ（495枚と490枚）に入った以外は、ほぼ1対1です。</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="recommendation" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">07</span>
+        <div>
+          <p class="section-kicker">Recommendation</p>
+          <h2>推奨条件</h2>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>段階</th><th>推奨</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td>補間</td><td>linear（＋平滑化）</td><td>平滑化なしならnearestが最良だが、平滑化と組み合わせるとlinearが最も安定</td></tr>
+            <tr><td>平滑化</td><td>ガウス σ 16〜24画素（約21〜32mm）を出発点に</td><td>σ 24〜32で最良。高次モードを残したい場合は小さめにする</td></tr>
+            <tr><td>特徴量</td><td>CLS または patch平均（384次元）</td><td>σ 24以上では両者ほぼ同等。CLS+patch平均の連結や4×4区画は改善しない</td></tr>
+            <tr><td>UMAPの前処理</td><td>標準化 → 主成分分析50次元</td><td>結果は同じで計算が速い</td></tr>
+            <tr><td>UMAP</td><td><code>n_neighbors=30, min_dist=0.0, n_components=10</code></td><td><code>min_dist</code> は必ず0。2次元は図を見るためだけに使う</td></tr>
+            <tr><td>HDBSCAN</td><td><code>min_cluster_size</code>＝想定する1グループの枚数の半分程度、<code>min_samples=5</code>、<code>leaf</code></td><td>今回は200〜300で最良。ノイズ率と分割数を見ながら調整</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout warning">
+        <div class="callout-icon" aria-hidden="true">!</div>
+        <div>
+          <h3>Notebookへの反映について</h3>
+          <p>
+            今のNotebookには平滑化の処理がありません。この検証のとおり実データでも点ごとのノイズが大きいなら、
+            画像化の後に平滑化の設定（σ）を追加すると、クラスタリングが大きく改善する見込みです。追加するかどうかは別途ご判断ください。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="limitations" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">08</span>
+        <div>
+          <p class="section-kicker">Limitations</p>
+          <h2>注意点と残課題</h2>
+        </div>
+      </div>
+      <ul>
+        <li><strong>条件は同じデータで選んでいます。</strong>正解を見ながら一番良い条件を選んだので、最終のARI 0.90はやや楽観的です。ただし上位の条件はどれもARI 0.89〜0.90で、乱数を変えても安定しているため、大きくは変わらない見込みです。</li>
+        <li><strong>平滑化が効いたのは、モードがなめらかな低次（Z2〜Z9）だからです。</strong>Z10以上の高次モード、Shot内の傾向、局所的な異常などを見つけたい場合は、平滑化で消える可能性があります。</li>
+        <li><strong>現実よりも単純な条件です。</strong>計測点の配置は1種類で欠測もありません。Typeごとに配置が違う場合、欠測がある場合、ノイズが点ごとに独立でない場合（Shotごとにそろったずれなど）は未検証です。</li>
+        <li><strong>比較用の手法の方が成績は上です。</strong>形がZernikeだと分かっているこの合成データでは、Zernike係数の当てはめ（ARI 0.98）や縮小画像の画素（0.96）が上回りました。DINOv2の利点は「形を前もって決めなくてよい」ことで、実データでZernikeでは表せない傾向があるときに効く可能性があります。この点は今回の検証では確かめていません。</li>
+        <li><strong>実データとWindowsでは未確認です。</strong>この検証はMac（MPS）で行いました。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="reproduce" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">09</span>
+        <div>
+          <p class="section-kicker">Reproduce</p>
+          <h2>再実行の方法</h2>
+        </div>
+      </div>
+      <p>リポジトリの <code>.venv</code> を使い、<code>validation/zernike_synthetic</code> フォルダで順に実行します。乱数は固定しているので、同じ結果になります。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>スクリプト</th><th>内容</th><th class="num">時間（Mac）</th></tr></thead>
+          <tbody>
+            <tr><td><code>step1_generate.py</code></td><td>合成Wafer 1万枚と正解表を作り、補間がNotebookと一致するかを確かめる</td><td class="num">約6秒</td></tr>
+            <tr><td><code>step2_extract.py</code></td><td>補間3方式（none・nearest・linear）で画像化し、DINOv2の特徴量を取り出す</td><td class="num">約9分</td></tr>
+            <tr><td><code>step3_evaluate.py</code></td><td>モードの読み出し、表現の比較、UMAP・HDBSCANの総当たり、SNRごとの正解率</td><td class="num">約14分</td></tr>
+            <tr><td><code>step4_variants.py</code></td><td>平滑化（σ 0〜16）と特徴量の取り方の比較</td><td class="num">約55分</td></tr>
+            <tr><td><code>step5_final.py</code></td><td>σ 16〜32の比較、HDBSCANの再調整、安定性、最終の図</td><td class="num">約25分</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        大きな中間ファイル（測定値・特徴量・UMAPの結果、約1.6GB）は <code>work/</code> に保存され、Gitには登録しません。
+        表と図は <code>results/</code> に保存されます。設定は <code>common.py</code> の <code>SynthConfig</code> にまとめています。
+      </p>
+    </section>
+
+    <footer class="page-footer">
+      <p>Zernike合成Waferによる検証レポート · dinov2-eval-env/validation/zernike_synthetic/report</p>
+      <p>作成日: 2026/12/11 · 版: 1.0</p>
+    </footer>
+  </main>
+
+  <button id="back-to-top" class="back-to-top" type="button" aria-label="ページ上部へ戻る">
+    <span aria-hidden="true">↑</span>
+    トップへ戻る
+  </button>
+</body>
+</html>

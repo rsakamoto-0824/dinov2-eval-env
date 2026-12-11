@@ -116,3 +116,8 @@ torch.hub は「GitHubからコード」「dl.fbaipublicfiles.com から重み�
 - HDBSCAN は `hdbscan` パッケージ（0.8.44）と scikit-learn の `sklearn.cluster.HDBSCAN` の両方が使えます。
 - 認証情報は不要です。社内データ（画像など）はこのフォルダへ置かず、GitHubへも登録しないでください。
 - DINOv2 のコードと重みは Apache License 2.0 です（`offline_bundle/dinov2/LICENSE`）。
+
+## 合成データによる検証
+
+Zernike 多項式で作った正解つき合成 Wafer 1万枚で、DINOv2 特徴量・UMAP・HDBSCAN がモードの組み合わせを見分けられるかを確かめました。
+詳細は [validation/zernike_synthetic/README.md](validation/zernike_synthetic/README.md) と報告書を参照してください。

@@ -1,0 +1,63 @@
+{
+  "seed": 20261211,
+  "n_wafers": 10000,
+  "wafer_radius_mm": 150.0,
+  "shot_pitch_mm": [
+    26.0,
+    33.0
+  ],
+  "shot_center_max_radius_mm": 140.0,
+  "mark_offsets_mm": [
+    [
+      -10,
+      -14
+    ],
+    [
+      10,
+      -14
+    ],
+    [
+      -10,
+      14
+    ],
+    [
+      10,
+      14
+    ]
+  ],
+  "zernike_indices": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "components": [
+    "X",
+    "Y"
+  ],
+  "combo_sizes": {
+    "1": 6,
+    "2": 8,
+    "3": 6
+  },
+  "amplitude_range_nm": [
+    3.0,
+    8.0
+  ],
+  "noise_sd_range_nm": [
+    0.5,
+    4.0
+  ],
+  "nuisance_sd_nm": 0.5,
+  "offset_sd_nm": 1.0,
+  "image_size": 224,
+  "valid_pixel_min": 0.05,
+  "percentiles": [
+    1.0,
+    99.0
+  ]
+}
