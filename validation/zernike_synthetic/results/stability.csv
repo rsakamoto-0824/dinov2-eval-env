@@ -1,0 +1,6 @@
+features,umap_n_neighbors,umap_min_dist,umap_n_components,umap_metric,umap_pre_pca,hdbscan_min_cluster_size,hdbscan_min_samples,hdbscan_cluster_selection_method,seed,ARI,ARI_non_noise,NMI,majority_accuracy,noise_fraction,n_clusters,classes_found
+DINOv2[nearest] patch_mean,30,0.0,10,euclidean,True,100,1,eom,0,0.574816270966051,0.806338809821808,0.6863848180139038,0.6723,0.2555,30,20
+DINOv2[nearest] patch_mean,30,0.0,10,euclidean,True,100,1,eom,1,0.555233830429434,0.7087076867315079,0.685619145340821,0.661,0.1944,26,19
+DINOv2[nearest] patch_mean,30,0.0,10,euclidean,True,100,1,eom,2,0.5479639609741289,0.692701669807499,0.6815004432593953,0.6681,0.2024,25,20
+DINOv2[nearest] patch_mean,30,0.0,10,euclidean,True,100,1,eom,3,0.535733255442462,0.6688196550614252,0.6774719660479693,0.6268,0.1914,24,18
+DINOv2[nearest] patch_mean,30,0.0,10,euclidean,True,100,1,eom,4,0.3961797017040026,0.4505657853067907,0.6753340839334973,0.5605,0.1845,19,15

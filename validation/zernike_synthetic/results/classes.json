@@ -1,0 +1,322 @@
+[
+  {
+    "modes": [
+      "Y:Z7"
+    ],
+    "mode_index": [
+      13
+    ],
+    "signs": [
+      1
+    ],
+    "class_id": 0,
+    "label": "+Y:Z7"
+  },
+  {
+    "modes": [
+      "Y:Z6"
+    ],
+    "mode_index": [
+      12
+    ],
+    "signs": [
+      -1
+    ],
+    "class_id": 1,
+    "label": "−Y:Z6"
+  },
+  {
+    "modes": [
+      "X:Z3"
+    ],
+    "mode_index": [
+      1
+    ],
+    "signs": [
+      -1
+    ],
+    "class_id": 2,
+    "label": "−X:Z3"
+  },
+  {
+    "modes": [
+      "X:Z5"
+    ],
+    "mode_index": [
+      3
+    ],
+    "signs": [
+      1
+    ],
+    "class_id": 3,
+    "label": "+X:Z5"
+  },
+  {
+    "modes": [
+      "Y:Z8"
+    ],
+    "mode_index": [
+      14
+    ],
+    "signs": [
+      -1
+    ],
+    "class_id": 4,
+    "label": "−Y:Z8"
+  },
+  {
+    "modes": [
+      "Y:Z9"
+    ],
+    "mode_index": [
+      15
+    ],
+    "signs": [
+      -1
+    ],
+    "class_id": 5,
+    "label": "−Y:Z9"
+  },
+  {
+    "modes": [
+      "Y:Z3",
+      "Y:Z6"
+    ],
+    "mode_index": [
+      9,
+      12
+    ],
+    "signs": [
+      -1,
+      1
+    ],
+    "class_id": 6,
+    "label": "−Y:Z3 +Y:Z6"
+  },
+  {
+    "modes": [
+      "X:Z7",
+      "Y:Z8"
+    ],
+    "mode_index": [
+      5,
+      14
+    ],
+    "signs": [
+      1,
+      1
+    ],
+    "class_id": 7,
+    "label": "+X:Z7 +Y:Z8"
+  },
+  {
+    "modes": [
+      "X:Z3",
+      "Y:Z2"
+    ],
+    "mode_index": [
+      1,
+      8
+    ],
+    "signs": [
+      -1,
+      -1
+    ],
+    "class_id": 8,
+    "label": "−X:Z3 −Y:Z2"
+  },
+  {
+    "modes": [
+      "X:Z8",
+      "Y:Z2"
+    ],
+    "mode_index": [
+      6,
+      8
+    ],
+    "signs": [
+      -1,
+      1
+    ],
+    "class_id": 9,
+    "label": "−X:Z8 +Y:Z2"
+  },
+  {
+    "modes": [
+      "X:Z3",
+      "X:Z7"
+    ],
+    "mode_index": [
+      1,
+      5
+    ],
+    "signs": [
+      -1,
+      -1
+    ],
+    "class_id": 10,
+    "label": "−X:Z3 −X:Z7"
+  },
+  {
+    "modes": [
+      "X:Z8",
+      "Y:Z5"
+    ],
+    "mode_index": [
+      6,
+      11
+    ],
+    "signs": [
+      -1,
+      -1
+    ],
+    "class_id": 11,
+    "label": "−X:Z8 −Y:Z5"
+  },
+  {
+    "modes": [
+      "X:Z2",
+      "X:Z4"
+    ],
+    "mode_index": [
+      0,
+      2
+    ],
+    "signs": [
+      1,
+      -1
+    ],
+    "class_id": 12,
+    "label": "+X:Z2 −X:Z4"
+  },
+  {
+    "modes": [
+      "Y:Z4",
+      "Y:Z6"
+    ],
+    "mode_index": [
+      10,
+      12
+    ],
+    "signs": [
+      1,
+      -1
+    ],
+    "class_id": 13,
+    "label": "+Y:Z4 −Y:Z6"
+  },
+  {
+    "modes": [
+      "X:Z7",
+      "Y:Z3",
+      "Y:Z7"
+    ],
+    "mode_index": [
+      5,
+      9,
+      13
+    ],
+    "signs": [
+      1,
+      -1,
+      -1
+    ],
+    "class_id": 14,
+    "label": "+X:Z7 −Y:Z3 −Y:Z7"
+  },
+  {
+    "modes": [
+      "X:Z3",
+      "X:Z6",
+      "Y:Z5"
+    ],
+    "mode_index": [
+      1,
+      4,
+      11
+    ],
+    "signs": [
+      1,
+      1,
+      1
+    ],
+    "class_id": 15,
+    "label": "+X:Z3 +X:Z6 +Y:Z5"
+  },
+  {
+    "modes": [
+      "Y:Z2",
+      "Y:Z3",
+      "Y:Z5"
+    ],
+    "mode_index": [
+      8,
+      9,
+      11
+    ],
+    "signs": [
+      -1,
+      -1,
+      1
+    ],
+    "class_id": 16,
+    "label": "−Y:Z2 −Y:Z3 +Y:Z5"
+  },
+  {
+    "modes": [
+      "X:Z8",
+      "Y:Z3",
+      "Y:Z8"
+    ],
+    "mode_index": [
+      6,
+      9,
+      14
+    ],
+    "signs": [
+      1,
+      -1,
+      1
+    ],
+    "class_id": 17,
+    "label": "+X:Z8 −Y:Z3 +Y:Z8"
+  },
+  {
+    "modes": [
+      "X:Z5",
+      "Y:Z4",
+      "Y:Z5"
+    ],
+    "mode_index": [
+      3,
+      10,
+      11
+    ],
+    "signs": [
+      -1,
+      -1,
+      1
+    ],
+    "class_id": 18,
+    "label": "−X:Z5 −Y:Z4 +Y:Z5"
+  },
+  {
+    "modes": [
+      "X:Z5",
+      "X:Z9",
+      "Y:Z6"
+    ],
+    "mode_index": [
+      3,
+      7,
+      12
+    ],
+    "signs": [
+      -1,
+      -1,
+      -1
+    ],
+    "class_id": 19,
+    "label": "−X:Z5 −X:Z9 −Y:Z6"
+  }
+]
