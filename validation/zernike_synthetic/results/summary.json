@@ -61,5 +61,83 @@
     "classes_found": 19,
     "stability_ARI_mean": 0.8970381246174682,
     "stability_ARI_sd": 0.006858402620182111
+  },
+  "sign_flip": {
+    "n_classes": 32,
+    "wafers_per_class": 150,
+    "seed": 777,
+    "umap": {
+      "n_neighbors": 30,
+      "min_dist": 0.0,
+      "n_components": 10,
+      "metric": "euclidean",
+      "pre_pca": true
+    },
+    "hdbscan": {
+      "min_cluster_size": 60,
+      "min_samples": 5,
+      "cluster_selection_method": "leaf"
+    },
+    "cos_mirror_lr_mean": 0.9962479472160339,
+    "cos_flip_ud_mean": 0.991864025592804,
+    "cos_other_wafer_mean": 0.967414140701294,
+    "clustering": [
+      {
+        "features": "σ0 cls",
+        "ARI": 0.10416293943321622,
+        "majority_accuracy": 0.12208333333333334,
+        "noise_fraction": 0.5402083333333333,
+        "n_clusters": 15,
+        "merged_sign_pairs": 14
+      },
+      {
+        "features": "σ0 patch_mean",
+        "ARI": 0.0986418326786128,
+        "majority_accuracy": 0.12958333333333333,
+        "noise_fraction": 0.548125,
+        "n_clusters": 19,
+        "merged_sign_pairs": 7
+      },
+      {
+        "features": "σ24 cls",
+        "ARI": 0.43353355877202626,
+        "majority_accuracy": 0.475625,
+        "noise_fraction": 0.263125,
+        "n_clusters": 26,
+        "merged_sign_pairs": 7
+      },
+      {
+        "features": "σ24 patch_mean",
+        "ARI": 0.43050486652674075,
+        "majority_accuracy": 0.47229166666666667,
+        "noise_fraction": 0.30895833333333333,
+        "n_clusters": 27,
+        "merged_sign_pairs": 7
+      },
+      {
+        "features": "σ24 patch_mean 90°回転のみ",
+        "ARI": 0.4511006568173584,
+        "majority_accuracy": 0.4766666666666667,
+        "noise_fraction": 0.2808333333333333,
+        "n_clusters": 25,
+        "merged_sign_pairs": 7
+      },
+      {
+        "features": "σ24 patch_mean 元＋90°回転",
+        "ARI": 0.5148244677634105,
+        "majority_accuracy": 0.5672916666666666,
+        "noise_fraction": 0.23041666666666666,
+        "n_clusters": 32,
+        "merged_sign_pairs": 5
+      },
+      {
+        "features": "Zernike当てはめ",
+        "ARI": 0.9740875142751079,
+        "majority_accuracy": 0.986875,
+        "noise_fraction": 0.00125,
+        "n_clusters": 32,
+        "merged_sign_pairs": 0
+      }
+    ]
   }
 }

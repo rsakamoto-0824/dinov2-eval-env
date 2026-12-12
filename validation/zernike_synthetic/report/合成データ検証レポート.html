@@ -40,8 +40,9 @@
         <li><a href="#preprocessing">5. 平滑化による改善</a></li>
         <li><a href="#hyperparameters">6. ハイパーパラメータの評価</a></li>
         <li><a href="#recommendation">7. 推奨条件</a></li>
-        <li><a href="#limitations">8. 注意点と残課題</a></li>
-        <li><a href="#reproduce">9. 再実行の方法</a></li>
+        <li><a href="#sign-flip">8. 符号の反転は見分けられるか</a></li>
+        <li><a href="#limitations">9. 注意点と残課題</a></li>
+        <li><a href="#reproduce">10. 再実行の方法</a></li>
       </ol>
     </nav>
     <div class="sidebar-footer">
@@ -107,6 +108,9 @@
         <li>UMAPは <code>n_neighbors=30, min_dist=0.0, n_components=10</code>、HDBSCANは <code>min_cluster_size=200〜300, min_samples=5, leaf</code> が最良でした。
           <code>min_dist</code> を0.1以上にすると大きく崩れます。</li>
         <li>見分けにくかったのは <strong>「−X:Z3」と「−X:Z3 + −X:Z7」</strong> の組です。Z7（コマ）はZ3（傾き）と似た形を含むため、1つのクラスタにまとまりました。</li>
+        <li><strong>符号だけが違う傾向（例：+X:Z7 と −X:Z7）は、一部しか分けられません</strong>（<a href="#sign-flip">第8章</a>）。
+          符号の反転が「左右の鏡像」に当たるモード（Z2・Z6・Z7）は、DINOv2が左右反転をほぼ同じ画像とみなすため、UMAPとHDBSCANで同じクラスタにまとまりやすくなります。
+          符号まで区別したい場合は、Zernike係数の当てはめを併用してください。</li>
       </ul>
     </section>
 
@@ -410,9 +414,99 @@
     </section>
 
     <!-- ============================================================ -->
-    <section id="limitations" class="content-section">
+    <section id="sign-flip" class="content-section">
       <div class="section-heading">
         <span class="section-number">08</span>
+        <div>
+          <p class="section-kicker">Sign flip</p>
+          <h2>符号の反転は見分けられるか</h2>
+        </div>
+      </div>
+      <p>
+        Zernikeの一部のモードは、符号を反転すると、Wafer の面内傾向が回転や鏡像（裏返し）として現れます。
+        こうした「符号だけが違う傾向」を、今回の手法で別のグループに分けられるかを追加で確かめました（<code>step6_sign_flip.py</code>）。
+      </p>
+
+      <h3>確かめ方</h3>
+      <ul>
+        <li>16モード（X・Yの成分 × Z2〜Z9）それぞれに、+ と − の2クラスを作りました。<strong>32クラス × 各150枚 = 4,800枚</strong>です。</li>
+        <li>係数の大きさ（3〜8nm）、ノイズ、じゃまな成分、画像の正規化は本検証と同じです。乱数だけ本検証とは別のもの（777）を使いました。</li>
+        <li>UMAPとHDBSCANは第7章の推奨条件です。ただし1クラスが150枚なので、<code>min_cluster_size</code> は60にしました。</li>
+        <li>モードごとに + と − だけを取り出し、符号を当てる正解率も調べました。
+          <strong>近い10枚の多数決</strong>は「特徴量の距離が近いものが同じ符号か」を見るので、教師なしのUMAP・HDBSCANに近い見方です。
+          <strong>ロジスティック回帰</strong>は正解を使って学ぶので、「特徴量に符号の情報が残っているか」を見ます。どちらも5分割の交差検証です。</li>
+      </ul>
+
+      <h3>符号の反転は、どんな見た目の変化か</h3>
+      <figure>
+        <img src="../results/figures/15_sign_flip_examples.png" alt="Z2からZ9の各モードについて、元の模様と符号を反転した模様を上下に並べた図" width="1408" height="515" loading="lazy">
+        <figcaption>図12　符号を反転したときの面内傾向。下の文字は、元の模様をどう動かすと同じになるかです（式で確認）。Z4とZ9は明暗が入れ替わるだけで、回転や鏡像では表せません。</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>モード</th><th>符号の反転に当たる変化</th><th class="num">符号の正解率（近い10枚）</th><th class="num">同（正解を使って学習）</th></tr></thead>
+          <tbody>
+            <tr><td>Z4・Z9</td><td>明暗の入れ替わりだけ</td><td class="num">0.96〜1.00</td><td class="num">0.99〜1.00</td></tr>
+            <tr><td>Z5（非点）</td><td>90°回転</td><td class="num">0.98〜0.99</td><td class="num">1.00</td></tr>
+            <tr><td>Z3（傾き）・Z8（コマ）</td><td>上下の鏡像（＝180°回転）</td><td class="num">0.83〜0.99</td><td class="num">0.97〜1.00</td></tr>
+            <tr><td>Z2（傾き）</td><td>左右の鏡像（＝180°回転）</td><td class="num">0.90〜0.91</td><td class="num">0.99</td></tr>
+            <tr><td>Z6（非点）</td><td>左右の鏡像・上下の鏡像・90°回転</td><td class="num">0.70〜0.77</td><td class="num">0.99〜1.00</td></tr>
+            <tr><td>Z7（コマ）</td><td>左右の鏡像（＝180°回転）</td><td class="num">0.63〜0.75</td><td class="num">0.87〜0.98</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">平滑化 σ 24画素・patch平均の特徴量。範囲はXとYの成分の値です。0.5は当てずっぽうと同じです。</p>
+
+      <h3>UMAPとHDBSCANの結果</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">ARI（32クラス）</th><th class="num">正解率</th><th class="num">ノイズ率</th><th class="num">クラスタ数</th><th class="num">符号違いが<br>まとまった組</th></tr></thead>
+          <tbody>
+            <tr><td>DINOv2 平滑化なし（patch平均）</td><td class="num">0.10</td><td class="num">13%</td><td class="num">55%</td><td class="num">19</td><td class="num">7 / 16</td></tr>
+            <tr><td>DINOv2 σ 24（patch平均）</td><td class="num">0.43</td><td class="num">47%</td><td class="num">31%</td><td class="num">27</td><td class="num">7 / 16</td></tr>
+            <tr><td>DINOv2 σ 24（CLS）</td><td class="num">0.43</td><td class="num">48%</td><td class="num">26%</td><td class="num">26</td><td class="num">7 / 16</td></tr>
+            <tr><td>DINOv2 σ 24 ＋ 90°回した画像の特徴量をつなげる</td><td class="num">0.52</td><td class="num">57%</td><td class="num">23%</td><td class="num">32</td><td class="num">5 / 16</td></tr>
+            <tr><td>比較：Zernike係数の当てはめ</td><td class="num">0.97</td><td class="num">99%</td><td class="num">0%</td><td class="num">32</td><td class="num">0 / 16</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <img src="../results/figures/16_sign_flip_accuracy.png" alt="モードごとの符号の正解率の棒グラフ。X:Z6、X:Z7、Y:Z6、Y:Z7で近い10枚の多数決が低い" width="1282" height="517" loading="lazy">
+        <figcaption>図13　モードごとの符号の正解率。青（教師なしに近い見方）はZ6・Z7で低く、緑（正解を使って学習）はほぼ1です。オレンジ（90°回した画像の特徴量もつなげる）はZ2・Z7で改善しますが、Z6は0.9に届かず、X:Z8は下がります。</figcaption>
+      </figure>
+
+      <h3>読み取れること</h3>
+      <ul>
+        <li><strong>符号の反転が「左右の鏡像」に当たるモード（Z2・Z6・Z7）が苦手です。</strong>
+          DINOv2は学習のときに左右反転した画像も使っているため、左右の鏡像をほぼ同じものとして扱います。
+          ある画像と、それを左右反転した画像の特徴量の近さ（cos類似度）は平均0.996で、別のWafer同士の0.967よりはるかに近い値でした。
+          上下反転では0.992で、左右反転ほどではありませんが、やはり近い値です。</li>
+        <li><strong>回転で表せるかどうかより、左右の鏡像かどうかが効いています。</strong>
+          Z5（90°回転）とZ3（上下の鏡像）はほぼ完全に分けられました。Z8も上下の鏡像ですが、Xの成分では0.83に留まりました。</li>
+        <li><strong>符号の情報は特徴量に残っています。</strong>正解を使って学習すれば、X:Z7（0.87）以外は0.97以上で符号を当てられます。
+          弱点は情報がないことではなく、符号の違いが特徴量の中では小さな差にしかならず、距離で近いものをまとめるUMAP・HDBSCANでは目立たないことです。</li>
+        <li><strong>90°回した画像の特徴量をつなげると、少し良くなります</strong>（ARI 0.43 → 0.52、同じクラスタに入った組 7 → 5）。
+          Z2は0.99以上になりましたが、Z6はどう回しても左右の鏡像のままなので0.77〜0.89に留まり、逆にX:Z8は0.83から0.77に下がりました。</li>
+        <li>比較のZernike係数の当てはめは、符号がそのまま係数の正負に出るので、32クラスをほぼ完全に分けました（ARI 0.97）。
+          なお、近い10枚の多数決では0.81〜0.93に留まります。これは32個の係数を同じ重みで比べるため、入れていないモードの小さな係数（じゃまな成分）にも引っ張られるからです。</li>
+      </ul>
+      <div class="callout tip">
+        <div class="callout-icon" aria-hidden="true">✓</div>
+        <div>
+          <h3>使い方の目安</h3>
+          <p>
+            「傾向の形」だけを分けたい場合は、符号違いが1つにまとまるのはかえって都合がよいこともあります。
+            符号（向き）まで区別したい場合は、DINOv2のクラスタの中で、Zernike係数の当てはめ（特にZ2・Z6・Z7の係数の正負）を見て分けてください。
+            正解の付いたWaferがあるなら、DINOv2の特徴量に教師ありの分類（ロジスティック回帰など）を足す方法もあります。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="limitations" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">09</span>
         <div>
           <p class="section-kicker">Limitations</p>
           <h2>注意点と残課題</h2>
@@ -430,7 +524,7 @@
     <!-- ============================================================ -->
     <section id="reproduce" class="content-section">
       <div class="section-heading">
-        <span class="section-number">09</span>
+        <span class="section-number">10</span>
         <div>
           <p class="section-kicker">Reproduce</p>
           <h2>再実行の方法</h2>
@@ -446,18 +540,19 @@
             <tr><td><code>step3_evaluate.py</code></td><td>モードの読み出し、表現の比較、UMAP・HDBSCANの総当たり、SNRごとの正解率</td><td class="num">約14分</td></tr>
             <tr><td><code>step4_variants.py</code></td><td>平滑化（σ 0〜16）と特徴量の取り方の比較</td><td class="num">約55分</td></tr>
             <tr><td><code>step5_final.py</code></td><td>σ 16〜32の比較、HDBSCANの再調整、安定性、最終の図</td><td class="num">約25分</td></tr>
+            <tr><td><code>step6_sign_flip.py</code></td><td>追加検証：符号だけが違うモード（32クラス）を見分けられるか（第8章）</td><td class="num">約24分</td></tr>
           </tbody>
         </table>
       </div>
       <p>
-        大きな中間ファイル（測定値・特徴量・UMAPの結果、約1.6GB）は <code>work/</code> に保存され、Gitには登録しません。
+        大きな中間ファイル（測定値・特徴量・UMAPの結果、約1.7GB）は <code>work/</code> に保存され、Gitには登録しません。
         表と図は <code>results/</code> に保存されます。設定は <code>common.py</code> の <code>SynthConfig</code> にまとめています。
       </p>
     </section>
 
     <footer class="page-footer">
       <p>Zernike合成Waferによる検証レポート · dinov2-eval-env/validation/zernike_synthetic/report</p>
-      <p>作成日: 2026/12/11 · 版: 1.0</p>
+      <p>作成日: 2026/12/11 · 更新日: 2026/12/12（第8章 符号の反転を追加） · 版: 1.1</p>
     </footer>
   </main>
 
