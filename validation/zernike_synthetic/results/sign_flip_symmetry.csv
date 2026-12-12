@@ -1,0 +1,9 @@
+z,左右の鏡像,上下の鏡像,90°回転,180°回転
+2,True,False,False,True
+3,False,True,False,True
+4,False,False,False,False
+5,False,False,True,False
+6,True,True,True,False
+7,True,False,False,True
+8,False,True,False,True
+9,False,False,False,False

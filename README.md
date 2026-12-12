@@ -120,4 +120,5 @@ torch.hub は「GitHubからコード」「dl.fbaipublicfiles.com から重み�
 ## 合成データによる検証
 
 Zernike 多項式で作った正解つき合成 Wafer 1万枚で、DINOv2 特徴量・UMAP・HDBSCAN がモードの組み合わせを見分けられるかを確かめました。
+追加検証として、符号だけが違う傾向（+X:Z7 と −X:Z7 など）を見分けられるかも確かめました。符号の反転が左右の鏡像に当たるモード（Z2・Z6・Z7）は、DINOv2 ではまとまりやすくなります。
 詳細は [validation/zernike_synthetic/README.md](validation/zernike_synthetic/README.md) と報告書を参照してください。
