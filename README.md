@@ -125,3 +125,7 @@ Zernike 多項式で作った正解つき合成 Wafer 1万枚で、DINOv2 特徴
 
 量産を想定し、10〜16 個のモードをランダムに混ぜて Zernike では表せない異常傾向を重ねた検証も行いました。
 この条件では UMAP＋HDBSCAN による教師なしの分類はできませんでした（ARI 0.15 以下）。詳細は [validation/zernike_mixed/README.md](validation/zernike_mixed/README.md) を参照してください。
+
+ショット4点計測を想定し、DINOv2 に入れる画像を「全マークまとめて1枚」「マークごとに4枚」「Shot 成分に分解して2枚」の3通りで比べた検証も行いました。
+マークを分ける（またはShot成分に分解する）と、Shot 成分だけが違うグループまで分かれ（UMAP＋HDBSCAN の ARI 0.71 → 0.99）、Shot 内の異常も拾いやすくなります。
+詳細は [validation/shot4_channels/README.md](validation/shot4_channels/README.md) を参照してください。
