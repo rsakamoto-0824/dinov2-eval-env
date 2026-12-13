@@ -129,3 +129,7 @@ Zernike 多項式で作った正解つき合成 Wafer 1万枚で、DINOv2 特徴
 ショット4点計測を想定し、DINOv2 に入れる画像を「全マークまとめて1枚」「マークごとに4枚」「Shot 成分に分解して2枚」の3通りで比べた検証も行いました。
 マークを分ける（またはShot成分に分解する）と、Shot 成分だけが違うグループまで分かれ（UMAP＋HDBSCAN の ARI 0.71 → 0.99）、Shot 内の異常も拾いやすくなります。
 詳細は [validation/shot4_channels/README.md](validation/shot4_channels/README.md) を参照してください。
+
+量産で、成膜・熱処理の装置の組み合わせによる Wafer 歪みを自動でグループ分けし、FB したときの OVL 改善量をグループ数ごとに比べる模擬も行いました。
+12 通りの組み合わせを 4 グループにまとめると改善量の 9 割、6 グループで最大になり、それ以上分けると少し悪くなりました。
+詳細は [validation/process_grouping_fb/README.md](validation/process_grouping_fb/README.md) を参照してください。
