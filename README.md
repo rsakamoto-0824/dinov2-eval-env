@@ -130,6 +130,6 @@ Zernike 多項式で作った正解つき合成 Wafer 1万枚で、DINOv2 特徴
 マークを分ける（またはShot成分に分解する）と、Shot 成分だけが違うグループまで分かれ（UMAP＋HDBSCAN の ARI 0.71 → 0.99）、Shot 内の異常も拾いやすくなります。
 詳細は [validation/shot4_channels/README.md](validation/shot4_channels/README.md) を参照してください。
 
-量産で、成膜・熱処理の装置の組み合わせによる Wafer 歪みを自動でグループ分けし、FB したときの OVL 改善量をグループ数ごとに比べる模擬も行いました。
-12 通りの組み合わせを 4 グループにまとめると改善量の 9 割、6 グループで最大になり、それ以上分けると少し悪くなりました。
+量産で、成膜・熱処理チャンバーの組み合わせ（チャンバー間で歪みが回転・反転するものを含む）を、人が指定した数のグループにまとめて FB したときの OVL 改善量を、11 手法で比べる模擬も行いました。
+FB 係数を階層クラスタリング（Ward）でまとめる方法が、どのグループ数でも最大でした。装置だけで分けると、同じ 4 グループでも改善量は約半分です。
 詳細は [validation/process_grouping_fb/README.md](validation/process_grouping_fb/README.md) を参照してください。

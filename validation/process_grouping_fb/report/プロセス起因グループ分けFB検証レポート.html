@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="成膜・熱処理の装置の組み合わせによるWafer歪みを、自動でグループ分けしてFBしたときのOVL改善量を、グループ数ごとに比べた模擬検証のレポート。">
+  <meta name="description" content="成膜・熱処理チャンバーの組み合わせによるWafer歪み（チャンバー間の回転・反転を含む）を、人が指定したグループ数でまとめてFBしたときのOVL改善量を、手法ごとに比べた模擬検証のレポート。">
   <title>プロセス起因のグループ分けとFBの模擬検証</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="procedure-guide.css">
@@ -14,7 +14,10 @@
     figcaption { margin-top: 6px; font-size: 13px; color: #4a5a70; }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     tr.best td { background: #eef6ee; font-weight: 600; }
-    .key-number { font-size: 22px; font-weight: 700; color: #10233f; display: block; }
+    td.good { background: #eef6ee; font-weight: 600; }
+    td.bad { background: #fbeeee; }
+    .key-number { font-size: 20px; font-weight: 700; color: #10233f; display: block; }
+    .note-box { margin: 18px 0; padding: 14px 18px; border-left: 4px solid #2f6fb3; background: #f2f6fb; border-radius: 6px; }
   </style>
 </head>
 <body id="top">
@@ -28,18 +31,19 @@
     <div class="sidebar-header">
       <p class="eyebrow">Validation Report</p>
       <p class="sidebar-title">プロセスのグループ分け</p>
-      <p class="sidebar-subtitle">自動のグループ分け × FB</p>
+      <p class="sidebar-subtitle">グループ数を指定して FB</p>
     </div>
     <nav>
       <ol class="toc-list">
         <li><a href="#summary">1. 結論</a></li>
         <li><a href="#design">2. 想定と模擬の作り方</a></li>
-        <li><a href="#curve">3. グループ数とOVL改善量</a></li>
-        <li><a href="#auto">4. 自動で決まったグループ</a></li>
-        <li><a href="#learning">5. 学習用の計測が少ない場合</a></li>
-        <li><a href="#procedure">6. 量産での進め方の提案</a></li>
-        <li><a href="#limitations">7. 注意点と残課題</a></li>
-        <li><a href="#reproduce">8. 再実行の方法</a></li>
+        <li><a href="#methods">3. 比べた手法</a></li>
+        <li><a href="#curve">4. 指定したグループ数とOVL改善量</a></li>
+        <li><a href="#rotation">5. 回転・反転したチャンバー</a></li>
+        <li><a href="#learning">6. 学習用の計測が少ない場合</a></li>
+        <li><a href="#procedure">7. 量産での進め方の提案</a></li>
+        <li><a href="#limitations">8. 注意点と残課題</a></li>
+        <li><a href="#reproduce">9. 再実行の方法</a></li>
       </ol>
     </nav>
     <div class="sidebar-footer">
@@ -53,13 +57,13 @@
     <header class="hero">
       <div class="hero-content">
         <p class="eyebrow">Validation Report · Simulation</p>
-        <h1>プロセス起因のグループ分けとFBの模擬検証<br><span>グループ数に対するOVL改善量で判断する</span></h1>
+        <h1>プロセス起因のグループ分けとFBの模擬検証<br><span>人が指定したグループ数で、どの手法が一番OVLを下げるか</span></h1>
         <p class="hero-lead">
-          露光機ごとの傾向に、成膜・熱処理によるWafer歪みが重なる量産を模擬しました。露光機ではグループを必ず分けたうえで、成膜×熱処理の12通りの組み合わせを自動でグループ分けし、そのグループごとにFBをかけます。
-          分けない場合と比べたOVLの改善量を、グループ数ごとに求めました。
+          露光機ごとの傾向に、成膜・熱処理チャンバーによるWafer歪みが重なる量産を模擬しました。同じ装置のチャンバーどうしでは、歪みの形が回転・反転して出ることがよくあります。
+          露光機ではグループを必ず分けたうえで、成膜×熱処理チャンバーの20通りの組み合わせを、人が指定した数のグループにまとめてFBします。グループのまとめ方を11通り比べました。
         </p>
         <div class="hero-badges" aria-label="文書情報">
-          <span>学習 360 Lot（2,880枚計測）→ 量産 720 Lot（18,000枚）</span>
+          <span>学習 360 Lot（2,880枚計測）→ 量産 1,200 Lot（30,000枚）</span>
           <span>モデル: dinov2_vits14_reg（重み固定）</span>
           <span>作成日: 2026/12/13</span>
         </div>
@@ -78,27 +82,38 @@
 
       <div class="card-grid three-columns">
         <article class="feature-card">
-          <span class="card-label">Improvement</span>
-          <h3>プロセスで分けるとOVLが下がる</h3>
-          <p><span class="key-number">6.21 → 5.04nm</span>OVL（|平均|＋3σのWafer平均）。改善量は1.17nmです。12通りすべてに分けるより、6グループにまとめた方がわずかに良い結果でした（5.08nm）。</p>
+          <span class="key-number">FB係数＋階層（Ward）</span>
+          <p>どのグループ数を指定しても、改善量は11手法の中で最大でした（ほかの手法と同点を含む）。グループ数を増やしても今のグループを分けるだけなので、運用で段階的に増やしやすい手法です。</p>
         </article>
         <article class="feature-card">
-          <span class="card-label">Group count</span>
-          <h3>4グループで改善量の9割</h3>
-          <p><span class="key-number">4グループで1.10nm</span>3台の露光機と合わせて補正値は12個です。6グループ（補正値18個）で最大の1.17nm、それより増やすと少しずつ悪くなります。</p>
+          <span class="key-number">装置単位 0.47nm → 自動 0.99nm</span>
+          <p>同じ4グループでも、チャンバーの回転・反転を無視して装置（D1・D2×H1・H2）だけで分けると、改善量は自動の約半分でした。回転・反転したチャンバーには、同じ装置でも別の補正値が必要です。</p>
         </article>
         <article class="feature-card">
-          <span class="card-label">Method</span>
-          <h3>決め手は特徴量より「計測の枚数」</h3>
-          <p><span class="key-number">枚数が多ければ、どの方法も正解</span>組み合わせ1通りあたり32枚以上あれば、数値でもDINOv2（B・C）でもほぼ正解の6グループになります。少ないときは、FBの係数をそのまま使う方が安定します。</p>
+          <span class="key-number">DINOv2 は少ないグループ数で不利</span>
+          <p>グループ数2〜6では、DINOv2のB・CはFB係数より改善量が0.2〜0.3nm小さくなりました。画像としての違いの大きさが、OVLへの効き方と一致しないためです。</p>
         </article>
       </div>
 
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>指定したグループ数（露光機ごと）</th><th class="num">補正値の数（露光機3台分）</th><th class="num">OVL [nm]</th><th class="num">改善量 [nm]</th><th class="num">最大に対する割合</th></tr></thead>
+          <tbody>
+            <tr><td>1（分けない）</td><td class="num">3</td><td class="num">6.47</td><td class="num">−</td><td class="num">−</td></tr>
+            <tr><td>2</td><td class="num">6</td><td class="num">6.04</td><td class="num">0.43</td><td class="num">32%</td></tr>
+            <tr><td>4</td><td class="num">12</td><td class="num">5.48</td><td class="num">0.99</td><td class="num">73%</td></tr>
+            <tr><td>6</td><td class="num">18</td><td class="num">5.33</td><td class="num">1.14</td><td class="num">83%</td></tr>
+            <tr><td>8</td><td class="num">24</td><td class="num">5.24</td><td class="num">1.23</td><td class="num">90%</td></tr>
+            <tr class="best"><td>12（正解と同じ分け方）</td><td class="num">36</td><td class="num">5.10</td><td class="num">1.37</td><td class="num">100%</td></tr>
+            <tr><td>20（すべて分ける）</td><td class="num">60</td><td class="num">5.13</td><td class="num">1.35</td><td class="num">98%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>表は「FB係数＋階層（Ward）」の結果です。Waferごとに自分の係数で補正した場合（どんなFBでも届かない下限）は2.56nmです。</p>
       <ul>
-        <li><strong>自動のグループ分けは、「組み合わせごとの平均の傾向」を階層クラスタリング（Ward法）でまとめる方法が確実でした。</strong>グループ数を1から12まで変えた曲線が一度に得られ、それぞれのグループ数でどの組み合わせをまとめるかも決まります。</li>
-        <li><strong>グループ数は、学習期間のデータだけで目安を出せます。</strong>「組み合わせの違いのうち、グループ分けで説明できる割合」が9割を超えるところ（今回は4グループ）で、量産期間の改善量も9割に届きました。</li>
-        <li><strong>DINOv2は、グループ分けの道具としては数値のFB係数に勝ちませんでした。</strong>FBで直すのはFB係数そのものなので、係数で似ているものをまとめるのが目的に直結します。計測が少ないとき、DINOv2はマークごと（B）かShot成分に分解（C）の画像にすれば数値に近づき、1枚にまとめた画像（A）は大きく劣りました。</li>
-        <li><strong>Wafer単位のUMAP＋HDBSCANでまとまりを作り、組み合わせを多数決で割り当てる方法も試しました。</strong>グループ数を自動で決めてくれますが、数値で5グループ（1.15nm）、DINOv2のCで4グループ（1.10nm）と、Ward法の曲線の上に乗るだけでした。</li>
+        <li><strong>計測が十分なら、正解の12グループはスペクトラル以外の手法で見つかりました。</strong>違いが出るのは、12より少ないグループ数を指定したときと、学習用の計測が少ないときです。</li>
+        <li><strong>分けすぎると少し悪くなります</strong>（12グループ5.10nm → 20通り5.13nm）。1グループに入るLotが減り、補正値の更新が遅れるためです。</li>
+        <li><strong>グループ数の目安は学習期間だけで出せます。</strong>組み合わせの違いのうちグループ分けで説明できる割合は、4グループで70%、8グループで88%、12グループで98%でした。量産期間の改善量の割合とほぼ一致します。</li>
       </ul>
     </section>
 
@@ -111,196 +126,243 @@
           <h2>想定と模擬の作り方</h2>
         </div>
       </div>
-      <h3>工程とずれの成り立ち</h3>
-      <p>Waferは 成膜装置（D1〜D4）→ 熱処理装置（H1〜H3）→ 露光機（E1〜E3）の順に通ります。各点のずれは次の和です（計測レイアウトはこれまでと同じショット4点、71 Shot・280点）。</p>
+      <p>Waferは、成膜のチャンバー → 熱処理のチャンバー → 露光機の順に通ります。Overlayのずれは、次の和として作りました。</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>成分</th><th>作り方</th></tr></thead>
+          <thead><tr><th>要素</th><th>内容</th></tr></thead>
           <tbody>
-            <tr><td>露光機の傾向</td><td>露光機ごとに、16モードから12個（1〜4nm）の混合＋Shot内の倍率・回転</td></tr>
-            <tr><td>成膜・熱処理の歪み</td><td>下の表の12通り。成膜D1とD2、熱処理H1とH2はほぼ同じ。D3×H3だけ組み合わせで追加の歪みが出る</td></tr>
-            <tr><td>装置のドリフト</td><td>Lotが流れるたびに、露光機・成膜・熱処理の装置ごとに揺らぐ（前の値を少し戻しながら揺らぐので、際限なくは大きくならない）</td></tr>
-            <tr><td>Lot・Waferのばらつき</td><td>Lotごとに16モードの小さな揺らぎ、Waferごとに10〜16モード（0.3〜2nm）の混合とShotごとの揺らぎ</td></tr>
-            <tr><td>計測ノイズ</td><td>標準偏差1nm（FBの計算にだけ入り、OVLの評価には入れない）</td></tr>
+            <tr><td>露光機の傾向</td><td>E1〜E3。16モードから12個を混ぜた面内傾向（係数1〜4nm）＋Shot内の傾向</td></tr>
+            <tr><td>成膜チャンバーの歪み</td><td>D1（C1〜C3）・D2（C1・C2）の5チャンバー</td></tr>
+            <tr><td>熱処理チャンバーの歪み</td><td>H1（C1・C2）・H2（C1・C2）の4チャンバー</td></tr>
+            <tr><td>ドリフト</td><td>露光機とすべてのチャンバーが、Lotが流れるごとに別々にゆっくり揺らぐ（前の値を少し戻しながら揺らぐ形）</td></tr>
+            <tr><td>Lot・Waferごとのばらつき</td><td>Waferごとに10〜16モードを混ぜる（係数0.3〜2nm）、Shotごとの小さなばらつき、計測ノイズ1nm</td></tr>
           </tbody>
         </table>
       </div>
+
+      <h3>チャンバー間の回転・反転</h3>
+      <p>同じ装置のチャンバーどうしは、歪みの形が同じで、向きだけが違うようにしました。同じ形のチャンバーにも、0.1nmほどの小さな個体差を入れています。</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>装置</th><th>歪みの形</th></tr></thead>
+          <thead><tr><th>装置</th><th>チャンバー</th><th>形</th><th class="num">C1との違い（RMS）</th></tr></thead>
           <tbody>
-            <tr><td>成膜 D1・D2</td><td>等方的な伸び（3nm）＋3次の半径方向の伸び。D2はD1の1.05倍＋ごく小さな差</td></tr>
-            <tr><td>成膜 D3</td><td>X方向に伸びてY方向に縮む異方的な歪み＋鞍形</td></tr>
-            <tr><td>成膜 D4</td><td>弱い伸び＋外周だけの急な変化（一部はFBで補正できない）</td></tr>
-            <tr><td>熱処理 H1・H2</td><td>歪みなし（H2にごく小さな差）</td></tr>
-            <tr><td>熱処理 H3</td><td>3回対称の歪み（Z10・Z11）＋Shot内の倍率</td></tr>
-            <tr><td>D3×H3</td><td>組み合わせで初めて出る歪み（Z9）</td></tr>
+            <tr><td rowspan="2">成膜 D1</td><td>C3</td><td>C1とほぼ同じ</td><td class="num">0.21nm</td></tr>
+            <tr><td>C2</td><td>C1を180°回転</td><td class="num">2.38nm</td></tr>
+            <tr><td>成膜 D2</td><td>C2</td><td>C1を左右反転</td><td class="num">2.23nm</td></tr>
+            <tr><td>熱処理 H1</td><td>C2</td><td>C1を90°回転</td><td class="num">1.48nm</td></tr>
+            <tr><td>熱処理 H2</td><td>C2</td><td>C1とほぼ同じ</td><td class="num">0.21nm</td></tr>
           </tbody>
         </table>
       </div>
-      <p>このため、真に違うプロセスのグループは<strong>6個</strong>（成膜の種類3 × 熱処理の種類2）です。この正解は模擬の中でだけ分かり、グループ分けの方法には教えていません。</p>
+      <p>
+        回転・反転したチャンバーの違いは、別の装置どうしの違い（成膜2.1〜2.3nm、熱処理1.5〜1.6nm）と同じくらいの大きさです。どの違いもFBで補正できる項だけで表せる形にしました。
+        このため真に違うグループは、成膜4種（D1-C1/C3、D1-C2、D2-C1、D2-C2）×熱処理3種（H1-C1、H1-C2、H2）の12個になります。正解は模擬の中でだけ分かり、どの手法にも教えていません。
+      </p>
       <figure>
-        <img src="../results/figures/01_process_fields.png" alt="成膜と熱処理の12通りの組み合わせごとの歪みを矢印で描いた図" width="948" height="1279" loading="lazy">
-        <figcaption>図1　成膜×熱処理の12通りの歪み（真の値）。行が成膜、列が熱処理です。</figcaption>
+        <img src="../results/figures/01_chamber_fields.png" width="1690" height="740" alt="成膜5チャンバーと熱処理4チャンバーの歪みの矢印図">
+        <figcaption>図1 チャンバーごとの歪み（真の値）。D1-C2はD1-C1を180°回転、D2-C2はD2-C1を左右反転、H1-C2はH1-C1を90°回転した形です。</figcaption>
       </figure>
 
-      <h3>FBの模擬</h3>
-      <ul>
-        <li><strong>学習期間（360 Lot）</strong>：露光機×組み合わせの36通りを10 Lotずつ流し、Lotごとに8枚、計2,880枚を計測します。グループ分けはこの計測だけで決めます。</li>
-        <li><strong>量産期間（720 Lot）</strong>：Lotごとに露光機と組み合わせをランダムに選び、25枚を流します。補正値は露光機×グループごとに持ち、Lotのうち2枚を計測して更新します（指数加重移動平均、重み0.4）。</li>
-        <li><strong>FBで補正できる項</strong>：Wafer面のZernike Z1〜Z16と、Shot内の1次の項（全Shot共通）。これで表せない成分はどう分けても残ります。各Waferを自分自身で補正した場合の下限は2.57nmです。</li>
-        <li><strong>OVLの評価</strong>：量産期間の全18,000枚について、Waferごとに |平均|＋3σ（X・Yの大きい方）を求め、平均しました。</li>
-      </ul>
-
-      <h3>比べたグループ分けの方法</h3>
-      <p>どの方法も、学習期間の計測から露光機ごとの平均を引いて、成膜・熱処理による違いだけを見ます。</p>
+      <h3>期間とFB</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>方法</th><th>中身</th></tr></thead>
+          <thead><tr><th>期間</th><th>内容</th></tr></thead>
           <tbody>
-            <tr><td>数値（FB係数）＋Ward法</td><td>Waferごとに、FBで補正できる係数（36個）を求める。組み合わせごとに平均し、階層クラスタリング（Ward法）でG個にまとめる</td></tr>
-            <tr><td>DINOv2（A・B・C）＋Ward法</td><td>Waferを画像化してDINOv2の特徴量にする（A まとめる、B マークごと、C Shot成分に分解。σ8）。組み合わせごとに平均し、Ward法でG個にまとめる</td></tr>
-            <tr><td>UMAP＋HDBSCAN（数値・DINOv2 C）</td><td>Waferごとにまとまりを作り、組み合わせを一番多いまとまりへ割り当てる。グループ数は自動で決まる</td></tr>
+            <tr><td>学習期間</td><td>露光機×組み合わせの60通りを6 Lotずつ、計360 Lot。Lotの8枚をすべて計測（2,880枚、組み合わせ1通りあたり144枚）。ここでグループ分けを決める</td></tr>
+            <tr><td>量産期間</td><td>1,200 Lot（30,000枚）。露光機と組み合わせはランダム。Lotのうち2枚だけ計測してFBを回す</td></tr>
+            <tr><td>FB</td><td>補正値は露光機×グループごとに持つ。補正できる項はWafer面のZernike Z1〜Z16とShot内の1次の項（X・Yそれぞれ18項）。計測した係数で、指数加重移動平均（重み0.4）で更新する</td></tr>
+            <tr><td>OVL</td><td>Waferごとの |平均|＋3σ（X・Yの大きい方）を、量産期間の全Waferで平均した値</td></tr>
           </tbody>
         </table>
       </div>
-      <p>新しいLotは、露光の前に「どのグループの補正値を使うか」を決める必要があります。そのため、グループは計測結果ではなく<strong>通過した装置の組み合わせ</strong>に割り当てています。</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="methods" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">03</span>
+        <div>
+          <p class="section-kicker">Methods</p>
+          <h2>比べた手法</h2>
+        </div>
+      </div>
+      <p>どの手法も、学習期間の計測だけを使います。露光機ごとの平均を先に引いてから、組み合わせ20通りを指定した数Gのグループにまとめます。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>手法</th><th>使う値</th><th>まとめ方</th></tr></thead>
+          <tbody>
+            <tr><td>FB係数＋階層（Ward）</td><td rowspan="8">FBで補正できる係数（項ごとの効きをかけてnmにそろえる）</td><td>組み合わせごとの平均を、グループ内の散らばりが一番増えない組から順にまとめる</td></tr>
+            <tr><td>FB係数＋階層（平均）</td><td>グループどうしの平均距離が近い組から順にまとめる</td></tr>
+            <tr><td>FB係数＋階層（最遠）</td><td>グループどうしの一番遠い距離が近い組から順にまとめる</td></tr>
+            <tr><td>FB係数＋k-means</td><td>G個の中心を置き、近い中心に割り当てる（Lot数で重み付け、初期値100通り）</td></tr>
+            <tr><td>FB係数＋スペクトラル</td><td>近さのつながりの強さで分ける</td></tr>
+            <tr><td>FB係数＋入れ替えで最適化</td><td>Wardとk-meansの良い方から、組み合わせを1つずつ別グループへ動かし、グループ内の散らばりが減る限り続ける</td></tr>
+            <tr><td>FB係数＋決定木（通過チャンバー）</td><td>「どのチャンバーを通ったか」でWaferの係数を説明する決定木。葉をG個までにして、葉をグループにする</td></tr>
+            <tr><td>FB係数＋工程ごとにまとめて掛け合わせ</td><td>成膜チャンバーをa個、熱処理チャンバーをb個にまとめ、a×b≦Gの中で説明割合が一番大きいものを選ぶ</td></tr>
+            <tr><td>DINOv2 A まとめる＋階層（Ward）</td><td>全点を1枚の画像にした特徴量</td><td rowspan="3">組み合わせごとの平均をWard法でまとめる</td></tr>
+            <tr><td>DINOv2 B マークごと＋階層（Ward）</td><td>マークごとに4枚の画像にした特徴量</td></tr>
+            <tr><td>DINOv2 C Shot成分に分解＋階層（Ward）</td><td>Shot中心のずれとShot内成分の2枚にした特徴量</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>DINOv2の層とトークンは、検証 <code>shot4_channels</code> で良かったもの（Aは6層目のパッチ平均、Bは6層目のCLS、Cは3層目のパッチ平均）を使いました。参考として、チャンバーを区別せず装置だけで分けた4グループも評価しました。</p>
     </section>
 
     <!-- ============================================================ -->
     <section id="curve" class="content-section">
       <div class="section-heading">
-        <span class="section-number">03</span>
+        <span class="section-number">04</span>
         <div>
-          <p class="section-kicker">Improvement</p>
-          <h2>グループ数とOVL改善量</h2>
+          <p class="section-kicker">Results</p>
+          <h2>指定したグループ数とOVL改善量</h2>
         </div>
       </div>
       <figure>
-        <img src="../results/figures/02_improvement_curve.png" alt="グループ数ごとのOVL改善量の折れ線グラフ。左はプロセスのグループ数、右は補正値の数を横軸にしたもの" width="1357" height="567" loading="lazy">
-        <figcaption>図2　グループ数とOVL改善量。左はプロセスのグループ数、右は露光機3台と合わせた補正値の数（計測で維持する必要がある数）を横軸にしています。</figcaption>
+        <img src="../results/figures/02_improvement_curves.png" width="1442" height="596" alt="指定したグループ数ごとのOVL改善量の折れ線グラフ。左がFB係数の手法、右がDINOv2の手法">
+        <figcaption>図2 指定したグループ数ごとのOVL改善量。★は正解の12グループ、×は装置だけで分けた4グループ。</figcaption>
       </figure>
       <div class="table-wrap">
         <table>
-          <thead><tr><th class="num">プロセスのグループ数</th><th class="num">補正値の数</th><th class="num">OVL [nm]</th><th class="num">改善量 [nm]</th><th class="num">1つ増やしたときの増分 [nm]</th><th class="num">学習期間での説明割合</th></tr></thead>
+          <thead><tr><th>手法</th><th class="num">G=2</th><th class="num">G=3</th><th class="num">G=4</th><th class="num">G=6</th><th class="num">G=8</th><th class="num">G=12</th><th class="num">G=16</th></tr></thead>
           <tbody>
-            <tr><td class="num">1（分けない）</td><td class="num">3</td><td class="num">6.21</td><td class="num">0</td><td class="num">−</td><td class="num">0</td></tr>
-            <tr><td class="num">2</td><td class="num">6</td><td class="num">5.45</td><td class="num">0.76</td><td class="num">0.76</td><td class="num">0.64</td></tr>
-            <tr><td class="num">3</td><td class="num">9</td><td class="num">5.22</td><td class="num">1.00</td><td class="num">0.23</td><td class="num">0.85</td></tr>
-            <tr><td class="num">4</td><td class="num">12</td><td class="num">5.11</td><td class="num">1.10</td><td class="num">0.11</td><td class="num">0.93</td></tr>
-            <tr><td class="num">5</td><td class="num">15</td><td class="num">5.07</td><td class="num">1.15</td><td class="num">0.05</td><td class="num">0.97</td></tr>
-            <tr class="best"><td class="num">6</td><td class="num">18</td><td class="num">5.04</td><td class="num">1.17</td><td class="num">0.02</td><td class="num">0.98</td></tr>
-            <tr><td class="num">8</td><td class="num">24</td><td class="num">5.06</td><td class="num">1.15</td><td class="num">−</td><td class="num">0.99</td></tr>
-            <tr><td class="num">12（すべて分ける）</td><td class="num">36</td><td class="num">5.08</td><td class="num">1.13</td><td class="num">−</td><td class="num">1.00</td></tr>
+            <tr><td>FB係数＋階層（Ward）</td><td class="num good">0.43</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num good">1.14</td><td class="num good">1.23</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>FB係数＋階層（平均）</td><td class="num">0.42</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num">1.12</td><td class="num">1.21</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>FB係数＋階層（最遠）</td><td class="num">0.42</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num">1.14</td><td class="num">1.21</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>FB係数＋k-means</td><td class="num good">0.43</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num good">1.14</td><td class="num good">1.23</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>FB係数＋スペクトラル</td><td class="num good">0.43</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num good">1.14</td><td class="num bad">1.09</td><td class="num bad">1.30</td><td class="num bad">1.29</td></tr>
+            <tr><td>FB係数＋入れ替えで最適化</td><td class="num good">0.43</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num good">1.14</td><td class="num good">1.23</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>FB係数＋決定木（通過チャンバー）</td><td class="num bad">0.31</td><td class="num bad">0.67</td><td class="num good">0.99</td><td class="num good">1.14</td><td class="num">1.22</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>FB係数＋工程ごとにまとめて掛け合わせ</td><td class="num good">0.43</td><td class="num good">0.74</td><td class="num good">0.99</td><td class="num bad">0.98</td><td class="num">1.22</td><td class="num good">1.37</td><td class="num good">1.36</td></tr>
+            <tr><td>DINOv2 A まとめる＋階層（Ward）</td><td class="num good">0.43</td><td class="num bad">0.69</td><td class="num good">0.99</td><td class="num bad">1.08</td><td class="num good">1.23</td><td class="num good">1.37</td><td class="num">1.35</td></tr>
+            <tr><td>DINOv2 B マークごと＋階層（Ward）</td><td class="num bad">0.21</td><td class="num bad">0.43</td><td class="num bad">0.66</td><td class="num bad">0.92</td><td class="num">1.22</td><td class="num good">1.37</td><td class="num">1.35</td></tr>
+            <tr><td>DINOv2 C Shot成分に分解＋階層（Ward）</td><td class="num bad">0.21</td><td class="num bad">0.43</td><td class="num bad">0.66</td><td class="num bad">0.92</td><td class="num">1.22</td><td class="num good">1.37</td><td class="num">1.36</td></tr>
           </tbody>
         </table>
       </div>
-      <p>表は「数値（FB係数）＋Ward法」の値です。DINOv2のB・Cも同じ値で、Aは4グループのときだけ1.04nmでした。「学習期間での説明割合」は、組み合わせごとの平均の違いのうち、グループの平均で表せる割合です（量産期間を使わずに計算できます）。</p>
-      <figure>
-        <img src="../results/figures/05_marginal_gain.png" alt="グループを1つ増やすごとのOVL改善の増分の棒グラフ" width="760" height="476" loading="lazy">
-        <figcaption>図3　グループを1つ増やすごとの改善の増分。2グループ目で0.76nm、3グループ目で0.23nm、4グループ目で0.11nmと急に小さくなり、7グループ目からはマイナスです。</figcaption>
-      </figure>
-      <h3>読み取れること</h3>
+      <p>単位はnm（分けない場合のOVL 6.47nmとの差）。緑は各列の最大、赤は最大より0.05nm以上小さいものです。</p>
       <ul>
-        <li><strong>最初の2〜3グループで改善の大部分が得られます。</strong>4グループで改善量の9割（1.10nm）、6グループで最大（1.17nm）です。</li>
-        <li><strong>分けすぎると、かえって悪くなります。</strong>グループを細かくするほど、1つのグループに入るLotが減り、補正値の更新が遅れて装置のドリフトに追いつけなくなるためです。12通りすべてに分けると、6グループより0.04nm悪く、管理する補正値は2倍になります。</li>
-        <li>計測を増やしてグループごとの更新を速くすれば、細かく分けたときの悪化は小さくなります。ただし計測量はグループ数に比例して増えます。</li>
+        <li><strong>FB係数の Ward・k-means・入れ替えで最適化は、すべてのグループ数で同じ最大値になりました。</strong>その中で Ward は、Gを増やしても今のグループを2つに分けるだけなので、「まず4グループで始め、計測の余裕に合わせて6、8へ増やす」という運用に向きます。k-means と入れ替えは、Gを変えるとグループの組み替えが起きることがあります。</li>
+        <li><strong>決定木</strong>は「成膜がD1-C2か」のような通過チャンバーの条件で説明できるのが利点です。一方、1回に1つの条件でしか分けられないため、G=2・3で改善量が小さくなりました。</li>
+        <li><strong>工程ごとにまとめて掛け合わせる手法</strong>は、Gを成膜と熱処理の数の掛け算で作れないとき（G=6など）に損をします。</li>
+        <li><strong>スペクトラル</strong>はG=8以上で不安定でした。</li>
+        <li><strong>DINOv2 B・C</strong>は、少ないグループ数のとき、熱処理（H1とH2）の違いを先に分け、成膜チャンバーの違いをまとめてしまいました（図3）。熱処理H1の歪みは高次の形で画像としては目立ちますが、OVLへの効きは成膜の違いの方が大きいため、改善量が小さくなります。DINOv2 Aは、FB係数にかなり近い結果でした。</li>
       </ul>
+      <figure>
+        <img src="../results/figures/04_mappings_g6.png" width="1556" height="797" alt="G=6を指定したときの手法ごとの割り当て表">
+        <figcaption>図3 G=6を指定したときの割り当て。数字がグループ番号で、同じ数字の組み合わせに同じ補正値を使います。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/04_mappings_g12.png" width="1556" height="797" alt="G=12を指定したときの手法ごとの割り当て表">
+        <figcaption>図4 G=12を指定したときの割り当て。スペクトラル以外は、正解と同じまとまりになりました（番号の付け方は手法ごとに違います）。</figcaption>
+      </figure>
     </section>
 
     <!-- ============================================================ -->
-    <section id="auto" class="content-section">
+    <section id="rotation" class="content-section">
       <div class="section-heading">
-        <span class="section-number">04</span>
+        <span class="section-number">05</span>
         <div>
-          <p class="section-kicker">Automatic grouping</p>
-          <h2>自動で決まったグループ</h2>
+          <p class="section-kicker">Rotation &amp; Mirror</p>
+          <h2>回転・反転したチャンバー</h2>
         </div>
       </div>
+      <p>
+        同じ工程のチャンバー2つについて、相手の工程をそろえた組み合わせどうしの距離を求め、別の装置どうしの距離を1として比べました。
+        0に近いほど「同じ」と見なされ、同じグループに入りやすくなります。
+      </p>
       <figure>
-        <img src="../results/figures/03_mappings.png" alt="成膜と熱処理の12通りが、方法ごとにどのグループへ割り当てられたかを色分けした表" width="1186" height="581" loading="lazy">
-        <figcaption>図4　12通りの割り当て（Ward法は6グループの場合）。グループの番号は方法ごとに違いますが、同じ色のまとまりが同じなら同じ分け方です。</figcaption>
+        <img src="../results/figures/05_rotation_pairs.png" width="1016" height="501" alt="チャンバー2つの関係ごとの近さの棒グラフ">
+        <figcaption>図5 チャンバー2つの関係ごとの近さ（別の装置どうし＝1）。</figcaption>
       </figure>
-      <figure>
-        <img src="../results/figures/04_dendrograms.png" alt="数値、DINOv2 A、DINOv2 Cの3通りで、組み合わせの近さを表した樹形図" width="1323" height="427" loading="lazy">
-        <figcaption>図5　組み合わせの近さ（樹形図）。どの方法でも、D1とD2、H1とH2の組み合わせが早い段階でつながり、D3H3は最後まで別になります。</figcaption>
-      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>使う値</th><th class="num">ほぼ同じ</th><th class="num">180°回転</th><th class="num">左右反転</th><th class="num">90°回転</th></tr></thead>
+          <tbody>
+            <tr><td>FB係数</td><td class="num">0.22</td><td class="num">1.18</td><td class="num">1.19</td><td class="num">0.76</td></tr>
+            <tr><td>DINOv2 A まとめる</td><td class="num">0.34</td><td class="num">1.29</td><td class="num">0.83</td><td class="num">0.69</td></tr>
+            <tr><td>DINOv2 B マークごと</td><td class="num">0.28</td><td class="num">1.10</td><td class="num">0.94</td><td class="num">0.56</td></tr>
+            <tr><td>DINOv2 C Shot成分に分解</td><td class="num">0.27</td><td class="num">0.97</td><td class="num">0.88</td><td class="num">0.63</td></tr>
+          </tbody>
+        </table>
+      </div>
       <ul>
-        <li><strong>学習期間の計測をすべて使うと（組み合わせ1通りあたり240枚）、どの特徴量でも6グループは正解と完全に一致しました。</strong>D1≒D2・H1≒H2を自動で見つけ、D3H3の組み合わせ特有の歪みも分けています。</li>
-        <li><strong>UMAP＋HDBSCANは、グループ数を自動で決めますが、まとめすぎる傾向でした。</strong>数値では5グループ（D1H3・D2H3とD4H3をまとめる）、DINOv2のCでは4グループ（さらに、H1・H2と組み合わせたD1・D2とD4をまとめる）です。</li>
+        <li><strong>どの値でも、回転・反転したチャンバーは「ほぼ同じ」チャンバーよりはっきり遠く、見分けられました。</strong>DINOv2に、回転・反転した形を同じと見なす傾向は見られませんでした。</li>
+        <li><strong>一番近く見えるのは90°回転です</strong>（0.56〜0.76）。少ないグループ数を指定すると、最初にまとめられやすい組です。</li>
+        <li><strong>装置だけで分けると損をします。</strong>チャンバーを区別せずD1・D2×H1・H2の4グループにすると、改善量は0.47nmでした。自動で決めた4グループ（成膜の4種で分ける）は0.99nmで、約2倍です。「同じ装置だから同じ補正値」とすると、回転・反転したチャンバーの補正が打ち消し合います。</li>
       </ul>
     </section>
 
     <!-- ============================================================ -->
     <section id="learning" class="content-section">
       <div class="section-heading">
-        <span class="section-number">05</span>
+        <span class="section-number">06</span>
         <div>
           <p class="section-kicker">Learning size</p>
           <h2>学習用の計測が少ない場合</h2>
         </div>
       </div>
-      <p>量産では、組み合わせごとに数百枚を計測するのは現実的ではありません。学習期間の計測から組み合わせ1通りあたり2〜32枚だけを選び、6グループに分けたときの結果を、選び直して20回の平均で比べました。</p>
+      <p>組み合わせ1通りあたりの学習用の計測枚数を減らし、ランダムに選び直して10回ずつグループ分けを決めました。FBの模擬は同じ量産期間で行います。</p>
       <figure>
-        <img src="../results/figures/06_learning_size.png" alt="学習用の計測枚数ごとの、正解との一致度とOVL改善量の折れ線グラフ" width="1250" height="500" loading="lazy">
-        <figcaption>図6　学習用の計測枚数ごとの、正解の6グループとの一致度（左）とOVL改善量（右）。</figcaption>
+        <img src="../results/figures/06_learning_size.png" width="1357" height="528" alt="学習用の計測枚数ごとの改善量の折れ線グラフ。G=6とG=12">
+        <figcaption>図6 学習用の計測枚数ごとの改善量（10回の平均）。</figcaption>
       </figure>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>方法</th><th class="num">2枚</th><th class="num">8枚</th><th class="num">16枚</th><th class="num">32枚</th></tr></thead>
+          <thead><tr><th>手法（G=12を指定）</th><th class="num">4枚</th><th class="num">8枚</th><th class="num">16枚</th><th class="num">32枚</th><th class="num">144枚</th></tr></thead>
           <tbody>
-            <tr class="best"><td>数値（FB係数）＋Ward法</td><td class="num">1.12</td><td class="num">1.16</td><td class="num">1.17</td><td class="num">1.17</td></tr>
-            <tr><td>DINOv2 B マークごと＋Ward法</td><td class="num">1.09</td><td class="num">1.14</td><td class="num">1.15</td><td class="num">1.17</td></tr>
-            <tr><td>DINOv2 C Shot成分に分解＋Ward法</td><td class="num">1.10</td><td class="num">1.14</td><td class="num">1.15</td><td class="num">1.17</td></tr>
-            <tr><td>DINOv2 A まとめる＋Ward法</td><td class="num">0.93</td><td class="num">1.01</td><td class="num">1.13</td><td class="num">1.15</td></tr>
+            <tr><td>FB係数＋階層（Ward）</td><td class="num">1.36</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td></tr>
+            <tr><td>FB係数＋k-means／入れ替えで最適化</td><td class="num">1.36</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td></tr>
+            <tr><td>FB係数＋決定木（通過チャンバー）</td><td class="num bad">1.14</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td></tr>
+            <tr><td>FB係数＋工程ごとにまとめて掛け合わせ</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td><td class="num good">1.37</td></tr>
+            <tr><td>DINOv2 A まとめる＋階層（Ward）</td><td class="num bad">1.13</td><td class="num bad">1.23</td><td class="num bad">1.31</td><td class="num">1.36</td><td class="num good">1.37</td></tr>
+            <tr><td>DINOv2 B マークごと＋階層（Ward）</td><td class="num bad">1.30</td><td class="num">1.33</td><td class="num">1.36</td><td class="num">1.37</td><td class="num good">1.37</td></tr>
+            <tr><td>DINOv2 C Shot成分に分解＋階層（Ward）</td><td class="num bad">1.25</td><td class="num">1.35</td><td class="num">1.36</td><td class="num good">1.37</td><td class="num good">1.37</td></tr>
           </tbody>
         </table>
       </div>
-      <p>表の値は6グループでFBしたときのOVL改善量 [nm]です（最大は1.17nm）。</p>
       <ul>
-        <li><strong>正解とほぼ一致させる（一致度0.95以上）には、数値で組み合わせ1通りあたり16枚、DINOv2のB・Cで32枚ほど必要でした。</strong>Aは32枚でも一致度0.84です。</li>
-        <li><strong>ただし、正解と多少ずれてもOVLの改善量はあまり落ちません。</strong>間違えてまとめるのは、もともと歪みが近い組み合わせ同士だからです。数値なら2枚でも1.12nm（最大の96%）でした。</li>
-        <li>DINOv2の特徴量はノイズやWaferごとのばらつきにも反応するため、枚数が少ないと平均が安定しません（前回までの検証と同じ傾向です）。</li>
+        <li><strong>FB係数の手法は、組み合わせ1通りあたり8枚で正解と同じ分け方になりました</strong>（正解との一致度ARI 1.00）。DINOv2はB・Cで32枚（ARI 0.99〜1.00）、Aでは144枚が必要でした。</li>
+        <li><strong>工程ごとにまとめて掛け合わせる手法は、4枚でも正解を見つけました。</strong>成膜の違いは熱処理の全チャンバーのデータを合わせて、熱処理の違いは成膜の全チャンバーのデータを合わせて推定するため、データを有効に使えます。ただし、成膜と熱処理の組み合わせで初めて出る歪みは捉えられません。</li>
+        <li>G=6を指定した場合も、FB係数のWard・k-means・入れ替え・決定木は4枚で1.11〜1.14nmと、ほぼ最大でした。</li>
       </ul>
     </section>
 
     <!-- ============================================================ -->
     <section id="procedure" class="content-section">
       <div class="section-heading">
-        <span class="section-number">06</span>
+        <span class="section-number">07</span>
         <div>
           <p class="section-kicker">Proposal</p>
           <h2>量産での進め方の提案</h2>
         </div>
       </div>
       <ol>
-        <li><strong>学習用の計測を集める</strong>：成膜×熱処理の組み合わせごとに、少なくとも16枚（できれば32枚）を、露光機をまたいで計測します。通過した装置（号機・チャンバー）を記録しておきます。</li>
-        <li><strong>露光機ごとの平均を引く</strong>：露光機ではもともと分けるので、その傾向を除いてから組み合わせ同士を比べます。</li>
-        <li><strong>FBで補正できる係数を求める</strong>：実際のFBと同じ補正モデル（Wafer面の項とShot内の項）で、Waferごとに係数を当てはめます。</li>
-        <li><strong>組み合わせごとに平均し、Ward法でまとめる</strong>：グループ数1〜全組み合わせまでの分け方が一度に決まります。</li>
-        <li><strong>グループ数を決める</strong>：「学習期間での説明割合」と、可能なら過去のLotで今回のようにFBを模擬した改善量の曲線を並べ、計測の増え方と見比べて決めます。今回の条件なら、4グループ（改善量の9割）か6グループ（最大）です。</li>
-        <li><strong>定期的に見直す</strong>：装置の入れ替えや保守で歪みが変わるので、同じ手順で分け方を作り直します。</li>
+        <li><strong>学習期間の計測を集める。</strong>成膜・熱処理のチャンバーの組み合わせごとに8〜16枚以上を目安にします。ログには装置名だけでなく、チャンバー名まで残します。</li>
+        <li><strong>露光機ごとの平均を引き、FBで補正できる係数に直す。</strong>補正できる項は、実際の露光機のFB項目に合わせます。</li>
+        <li><strong>組み合わせごとの平均を、Ward法でまとめる。</strong>グループ数1〜最大までの分け方と、学習期間での説明割合が一度に出ます。</li>
+        <li><strong>人がグループ数を決める。</strong>説明割合（＝期待できる改善量の割合）と、グループを増やしたときの計測の増え方を並べて判断します。模擬では、4グループで最大の73%、8グループで90%でした。</li>
+        <li><strong>決めた分け方で量産のFBを回し、定期的に見直す。</strong>チャンバーの交換・メンテナンスで向きや形が変わることがあるので、説明割合の低下を監視します。</li>
       </ol>
-      <p>
-        DINOv2の画像特徴量は、FBの補正モデルで表せない歪み（外周の急な変化など）の違いを見つけたいときに、補助として使う位置づけを勧めます。
-        その場合も、1枚にまとめた画像（A）ではなく、マークごと（B）かShot成分に分解（C）の画像を使います。
-      </p>
+      <div class="note-box">
+        <p><strong>DINOv2の使いどころ：</strong>グループ分けそのものはFB係数で十分で、DINOv2は計測が少ないと不利でした。DINOv2は、FBで補正できない違い（局所的な歪み、外周の形など）の確認や、異常の検知の補助として使うのが良いと考えます。</p>
+      </div>
     </section>
 
     <!-- ============================================================ -->
     <section id="limitations" class="content-section">
       <div class="section-heading">
-        <span class="section-number">07</span>
+        <span class="section-number">08</span>
         <div>
           <p class="section-kicker">Limitations</p>
           <h2>注意点と残課題</h2>
         </div>
       </div>
       <ul>
-        <li><strong>模擬データだけの結果です。</strong>装置ごとの歪みの形と大きさ、ドリフト、ばらつき、計測ノイズは仮定です。実データの係数が分かれば、それに合わせて作り直せます。</li>
-        <li>今回の歪みの違いはほとんどFBで補正できる項で表せる形です（補正できない成分はD4の外周だけ）。補正できない違いが大きい場合、グループを分けても改善は小さくなります。</li>
+        <li><strong>模擬データだけの結果です。</strong>チャンバーごとの歪みの形と大きさ、回転・反転の組み合わせ、ドリフト、ばらつき、計測ノイズは仮定です。実データの係数が分かれば、それに合わせて作り直せます。</li>
+        <li>今回の歪みの違いは、すべてFBで補正できる項で表せる形です。補正できない違いが大きい場合、グループを分けても改善は小さくなります。</li>
+        <li>回転は90°と180°、反転は左右だけです。中途半端な角度の回転や、上下の反転は試していません。</li>
         <li>FBの更新方法（指数加重移動平均の重み0.4、Lotあたり計測2枚）は1通りだけです。更新の重みや計測枚数を変えると、分けすぎたときの悪化の大きさが変わります。</li>
-        <li>工程は成膜と熱処理の2つ、組み合わせは12通りです。工程や号機が増えて組み合わせが数百になると、組み合わせごとに16枚を集めるのは難しくなります。その場合は、工程ごとの影響を足し合わせる形の推定（組み合わせを直接は数えない方法）が必要になります。</li>
+        <li>工程は成膜と熱処理の2つ、組み合わせは20通りです。工程やチャンバーが増えて組み合わせが数百になると、組み合わせごとに8枚以上を集めるのは難しくなります。その場合は、工程ごとにまとめて掛け合わせる手法（少ない計測でも安定）を土台にし、組み合わせで出る歪みだけを別に確かめる形が候補です。</li>
         <li>露光機ごとに歪みの出方が変わる（露光機と成膜の組み合わせの効果）場合は扱っていません。</li>
         <li>実データとWindowsでは確認していません。</li>
       </ul>
@@ -309,7 +371,7 @@
     <!-- ============================================================ -->
     <section id="reproduce" class="content-section">
       <div class="section-heading">
-        <span class="section-number">08</span>
+        <span class="section-number">09</span>
         <div>
           <p class="section-kicker">Reproduce</p>
           <h2>再実行の方法</h2>
@@ -320,21 +382,21 @@
         <table>
           <thead><tr><th>スクリプト</th><th>内容</th><th class="num">時間（Mac）</th></tr></thead>
           <tbody>
-            <tr><td><code>p1_generate.py</code></td><td>学習期間と量産期間のLotの並び、装置ごとの歪みの図</td><td class="num">約5秒</td></tr>
+            <tr><td><code>p1_generate.py</code></td><td>学習期間と量産期間のLotの並び、チャンバーごとの歪みの図</td><td class="num">約10秒</td></tr>
             <tr><td><code>p2_extract.py</code></td><td>学習期間の計測（2,880枚）の画像化とDINOv2の特徴量</td><td class="num">約9分</td></tr>
-            <tr><td><code>p3_evaluate.py</code></td><td>グループ分け、FBの模擬、学習枚数の検討、図と表</td><td class="num">約1分</td></tr>
+            <tr><td><code>p3_evaluate.py</code></td><td>11手法×グループ数1〜20のグループ分け、FBの模擬、回転・反転の近さ、学習枚数の検討、図と表</td><td class="num">約1分</td></tr>
           </tbody>
         </table>
       </div>
       <p>
         中間ファイルは <code>work/</code> に保存され、Gitには登録しません。表と図は <code>results/</code> に保存されます。
-        設定は <code>pg_common.py</code> の <code>ProcessConfig</code> に、装置ごとの歪みの形は同じファイルの <code>deposition_field</code>・<code>anneal_field</code> にまとめています。
+        設定は <code>pg_common.py</code> の <code>ProcessConfig</code> に、チャンバーの形と回転・反転は同じファイルの <code>DEPOSITION_CHAMBERS</code>・<code>ANNEAL_CHAMBERS</code>・<code>BASE_PATTERNS</code> にまとめています。
       </p>
     </section>
 
     <footer class="page-footer">
       <p>プロセス起因グループ分けFB検証レポート · dinov2-eval-env/validation/process_grouping_fb/report</p>
-      <p>作成日: 2026/12/13 · 版: 1.0</p>
+      <p>作成日: 2026/12/13 · 版: 2.0（チャンバー間の回転・反転と、グループ数を指定した手法比較）</p>
     </footer>
   </main>
 
