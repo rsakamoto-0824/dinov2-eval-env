@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Build provenance: write it with `scripts/cite.py --stamp <deck> --repo .` so check.py
+     can report which slides have gone stale. See references/freshness.md. -->
+<meta name="slideops-build" content="commit=802c5c3 date=2026-12-13 repo=dinov2-eval-env">
+<title>DINOv2 で Overlay の面内傾向を扱えるか：検証のまとめ</title>
+<style>
+  /* ── THEME ─────────────────────────────────────────────────────────────────
+     The :root block below is the ENTIRE theme: every color in the deck derives
+     from these tokens (soft tints/borders via color-mix), so switching theme
+     means replacing this one block. Preset palettes (Ledger Light default,
+     Ledger Dark, midnight, graphite) live in references/themes.md; brand
+     extraction rules live in references/style-guide.md § Theming.
+     Do not invent colors and do not reintroduce hex/rgba literals below
+     this block. */
+  :root{
+    /* surfaces */
+    --bg:#faf6ee; --bg2:#f2ecdf; --card:#ffffff; --code-bg:#2b2820;
+    --stage-1:#e8e0cf; --stage-2:#cfc6b2;           /* backdrop behind the deck */
+    --section-1:#f4eede; --section-2:#e6dcc6;       /* section-divider gradient */
+    /* text */
+    --fg:#2b2620;        /* headings */
+    --text:#3d372e;      /* body copy */
+    --strong:#171310;    /* bold/emphasis; the darkest ink */
+    --muted:#8a8069;
+    /* roles */
+    --accent:#7a7f1f; --accent2:#5f6419; --warn:#a34a3f; --bad:#b5544a;
+    /* code block: dark blocks sit on the light surfaces for contrast */
+    --code-fg:#e8dfc0; --code-comment:#948b74; --code-keyword:#d3c87a; --code-string:#c9b98a;
+    /* title gradient */
+    --grad-1:#2b2620; --grad-2:#7a7f1f;
+    /* misc */
+    --card-border:color-mix(in srgb, var(--muted) 30%, transparent);
+    --img-bg:#ffffff;                                /* backing behind embedded images */
+    --shadow:rgba(60,50,30,.25);
+    --radius:14px;
+    --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: "SFMono-Regular", Consolas, Menlo, "Liberation Mono", monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--stage-2);color:var(--fg);font-family:var(--font);height:100%;overflow:hidden;}
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 0%, var(--stage-1) 0%, var(--stage-2) 70%);}
+  .deck{position:relative;width:1280px;height:720px;transform-origin:center center;box-shadow:0 30px 90px var(--shadow);border-radius:6px;overflow:hidden;background:linear-gradient(160deg,var(--bg) 0%, var(--bg2) 100%);}
+  .slide{position:absolute;inset:0;padding:64px 76px 56px;display:flex;flex-direction:column;opacity:0;visibility:hidden;transition:opacity .25s ease;}
+  .slide.active{opacity:1;visibility:visible;}
+  .kicker{font-size:14px;letter-spacing:.12em;color:var(--accent);font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:10px;}
+  h1{font-size:44px;line-height:1.15;margin:0 0 14px;font-weight:800;letter-spacing:-.01em;}
+  h2{font-size:34px;line-height:1.2;margin:0 0 18px;font-weight:800;letter-spacing:-.01em;}
+  h3{font-size:20px;margin:0 0 8px;font-weight:700;color:var(--fg);}
+  .subtitle{font-size:19px;color:var(--muted);margin:0 0 6px;line-height:1.5;}
+  .body{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;}
+  p{margin:0 0 10px;line-height:1.55;font-size:17px;color:var(--text);}
+  ul,ol{margin:0 0 8px;padding-left:22px;}
+  li{margin-bottom:8px;line-height:1.5;font-size:17px;color:var(--text);}
+  li b, p b, td b{color:var(--strong);}
+  .muted{color:var(--muted);}
+  .small{font-size:14px;}
+  /* Status tags: use sparingly and accurately. Don't call something "major"
+     or "critical" unless it genuinely is; a wrong badge is worse than none. */
+  .tag{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.06em;padding:4px 10px;border-radius:999px;border:1px solid transparent;}
+  .tag-new{background:color-mix(in srgb, var(--accent) 13%, transparent);color:var(--accent);border-color:color-mix(in srgb, var(--accent) 40%, transparent);}
+  .tag-major{background:color-mix(in srgb, var(--warn) 14%, transparent);color:var(--warn);border-color:color-mix(in srgb, var(--warn) 45%, transparent);}
+  .tag-existing{background:color-mix(in srgb, var(--accent2) 13%, transparent);color:var(--accent2);border-color:color-mix(in srgb, var(--accent2) 40%, transparent);}
+  .tag-optional{background:color-mix(in srgb, var(--muted) 14%, transparent);color:color-mix(in srgb, var(--muted) 55%, var(--fg));border-color:color-mix(in srgb, var(--muted) 40%, transparent);}
+  .tag-critical{background:color-mix(in srgb, var(--bad) 14%, transparent);color:var(--bad);border-color:color-mix(in srgb, var(--bad) 45%, transparent);}
+
+  .card{background:var(--card);border:1px solid var(--card-border);border-radius:var(--radius);padding:18px 20px;}
+  .card.tint-accent{background:color-mix(in srgb, var(--accent) 8%, transparent);border-color:color-mix(in srgb, var(--accent) 40%, transparent);}
+  .card.tint-warn{background:color-mix(in srgb, var(--warn) 8%, transparent);border-color:color-mix(in srgb, var(--warn) 35%, transparent);}
+  /* Grids default to content height so trailing content never gets pushed under
+     the nav pill. Add the "fill" class only when a grid should stretch to fill
+     the remaining slide height (e.g. tall code comparisons). */
+  .cols-2{display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:0 0 auto;min-height:0;}
+  .cols-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;flex:0 0 auto;min-height:0;}
+  .cols-2.fill,.cols-3.fill{flex:1;}
+  .col{display:flex;flex-direction:column;gap:12px;min-height:0;}
+  .stat{display:flex;flex-direction:column;gap:2px;}
+  .stat .num{font-size:38px;font-weight:800;color:var(--accent);line-height:1;}
+  .stat .lbl{font-size:13px;color:var(--muted);letter-spacing:.06em;}
+  .stat-row{display:flex;gap:22px;flex-wrap:wrap;}
+
+  pre.code{background:var(--code-bg);border:1px solid var(--card-border);border-radius:10px;padding:14px 16px;overflow:hidden;font-family:var(--mono);font-size:14.5px;line-height:1.55;color:var(--code-fg);}
+  pre.code.small{font-size:12.5px;line-height:1.5;}
+  pre.code .c{color:var(--code-comment);} /* comments */
+  pre.code .k{color:var(--code-keyword);} /* keywords */
+  pre.code .s{color:var(--code-string);} /* strings */
+  pre.code .n{color:var(--code-string);} /* names/literals */
+  code.inline{font-family:var(--mono);background:color-mix(in srgb, var(--muted) 15%, transparent);padding:1px 6px;border-radius:5px;font-size:.92em;color:color-mix(in srgb, var(--accent2) 55%, var(--fg));}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px;}
+  th{text-align:left;color:var(--accent2);font-size:12px;letter-spacing:.05em;padding:6px 10px;border-bottom:1px solid var(--card-border);}
+  td{padding:7px 10px;border-bottom:1px solid color-mix(in srgb, var(--muted) 10%, transparent);color:var(--text);vertical-align:top;}
+  tr:last-child td{border-bottom:none;}
+  td code.inline, th code.inline{white-space:nowrap;}
+
+  /* Simple box-and-arrow diagrams. Keep these plain: no SVG, no external
+     diagramming libs. A row of .flow-box separated by .flow-arrow; stack rows
+     for multi-step flows; .flow-vert-arrow for a row-to-row down arrow. */
+  .flow{display:flex;align-items:center;justify-content:center;gap:0;flex-wrap:nowrap;}
+  .flow-box{background:var(--card);border:1px solid var(--card-border);border-radius:12px;padding:14px 16px;text-align:center;flex:1;min-width:0;}
+  .flow-box .t{font-weight:700;font-size:15px;color:var(--strong);margin-bottom:4px;}
+  .flow-box .d{font-size:12.5px;color:var(--muted);line-height:1.35;}
+  .flow-box.accent{border-color:color-mix(in srgb, var(--accent) 50%, transparent);background:color-mix(in srgb, var(--accent) 8%, transparent);}
+  .flow-box.warn{border-color:color-mix(in srgb, var(--warn) 50%, transparent);background:color-mix(in srgb, var(--warn) 8%, transparent);}
+  .flow-arrow{flex:0 0 auto;color:var(--muted);font-size:22px;padding:0 10px;}
+  .flow-vert-arrow{color:var(--muted);font-size:20px;padding:4px 0;}
+
+  /* Lane diagram: for "where X applies vs. doesn't" / critical-path-vs-optional
+     comparisons: one labeled row per case. */
+  .lane{display:flex;align-items:center;gap:14px;margin-bottom:14px;}
+  .lane-label{width:150px;flex:0 0 150px;font-size:12px;letter-spacing:.05em;font-weight:800;text-align:right;padding-right:6px;}
+  .lane-label.critical{color:var(--bad);}
+  .lane-label.parallel{color:var(--accent2);}
+  .lane-label.optional{color:var(--muted);}
+  .lane-track{flex:1;display:flex;align-items:center;gap:0;background:color-mix(in srgb, var(--strong) 2%, transparent);border-radius:12px;padding:10px 14px;border:1px dashed color-mix(in srgb, var(--muted) 22%, transparent);}
+
+  .section-slide{align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 40%, var(--section-1) 0%, var(--section-2) 75%);}
+  .section-slide .num{font-size:15px;color:var(--accent);font-weight:800;letter-spacing:.2em;margin-bottom:18px;}
+  .section-slide h1{font-size:52px;}
+  .section-slide .subtitle{font-size:20px;max-width:760px;}
+
+  .title-slide{align-items:center;justify-content:center;text-align:center;}
+  .title-slide h1{font-size:58px;}
+  .title-slide h1 .grad{background:linear-gradient(90deg,var(--grad-1),var(--grad-2));-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .title-slide .logo-row{display:flex;gap:12px;margin-bottom:26px;}
+
+  .img-wrap{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;}
+  .img-wrap img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;border:1px solid var(--card-border);background:var(--img-bg);}
+  .img-wrap svg{max-width:100%;max-height:100%;height:auto;}
+  .img-placeholder{flex:1;align-self:stretch;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;border:2px dashed var(--card-border);border-radius:10px;color:var(--muted);font-size:15px;}
+  .caption{text-align:center;color:var(--muted);font-size:15px;margin-top:10px;}
+
+  .list-check li{list-style:none;position:relative;padding-left:26px;}
+  .list-check li:before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:800;}
+  .list-todo li{list-style:none;position:relative;padding-left:26px;}
+  .list-todo li:before{content:"→";position:absolute;left:0;color:var(--accent2);font-weight:800;}
+  .list-x li{list-style:none;position:relative;padding-left:26px;}
+  .list-x li:before{content:"✕";position:absolute;left:0;color:var(--bad);font-weight:800;}
+
+  /* Speaker notes: add <aside class="notes">…</aside> anywhere in a slide;
+     invisible until the presenter presses N (and always excluded from
+     screenshots/PDF unless toggled). */
+  .notes{display:none;}
+  .deck.show-notes .slide.active .notes{display:block;position:absolute;left:24px;right:24px;bottom:76px;background:color-mix(in srgb, var(--code-bg) 92%, transparent);border:1px solid var(--card-border);border-radius:10px;padding:12px 16px;font-size:14px;line-height:1.5;color:var(--muted);z-index:5;}
+  /* Overview grid: Esc toggles, #overview deep-links. Uses zoom so the
+     layout box scales with the render (supported in all evergreen browsers). */
+  .deck.overview{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:16px;overflow-y:auto;align-content:start;}
+  .deck.overview .slide{position:relative;inset:auto;zoom:0.2266;opacity:1;visibility:visible;transition:none;cursor:pointer;border:2px solid var(--card-border);border-radius:18px;}
+
+  /* HUD / navigation: do not remove; every slide relies on the JS below */
+  .progress{position:fixed;top:0;left:0;height:4px;background:var(--accent);z-index:50;transition:width .2s ease;box-shadow:0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);}
+  .hud{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;background:color-mix(in srgb, var(--bg) 85%, transparent);backdrop-filter:blur(6px);border:1px solid var(--card-border);padding:8px 14px;border-radius:999px;z-index:60;}
+  .nav-btn{background:color-mix(in srgb, var(--strong) 6%, transparent);border:1px solid var(--card-border);color:var(--fg);width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s;}
+  .nav-btn:hover{background:color-mix(in srgb, var(--accent) 25%, transparent);}
+  .counter{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:56px;text-align:center;}
+  .hint{position:fixed;top:16px;right:20px;font-size:12px;color:var(--muted);z-index:60;opacity:.7;}
+</style>
+</head>
+<body>
+
+<div class="progress" id="progressBar"></div>
+<div class="hint">← → またはクリックで移動 · Esc で一覧</div>
+
+<div class="stage">
+  <div class="deck" id="deck">
+    <!-- SLIDES START -->
+    <!-- 0: TITLE -->
+    <section class="slide title-slide">
+      <div class="logo-row">
+        <span class="tag tag-new">dinov2-eval-env</span>
+        <span class="tag tag-existing">検証 4 本のまとめ</span>
+      </div>
+      <h1>DINOv2 で Overlay の面内傾向を扱えるか<br><span class="grad">合成データによる検証で分かったこと</span></h1>
+      <p class="subtitle">Zernike 合成、量産想定の多モード混合、ショット 4 点計測、プロセス起因のグループ分けと FB の 4 つの検証から、使える所と使えない所を整理します。</p>
+      <p class="small muted" style="margin-top:26px;">validation/ 配下の結果より · すべて合成データ · 2026-12-13</p>
+    </section>
+
+    <!-- 1: AGENDA -->
+    <section class="slide">
+      <div class="kicker">目次</div>
+      <h2>4 つの検証と、全体のまとめ</h2>
+      <div class="body">
+        <div class="cols-2">
+          <div class="card"><h3>1. Zernike 合成（単純な条件）</h3><p class="small muted" style="margin:0;">20 クラス・1 万枚。モードは特徴量に入るか、平滑化の効果、符号の反転</p></div>
+          <div class="card"><h3>2. 量産想定（10〜16 モード混合）</h3><p class="small muted" style="margin:0;">多数のモードが混ざった Wafer で、異常傾向を教師なしで分けられるか</p></div>
+          <div class="card"><h3>3. ショット 4 点計測</h3><p class="small muted" style="margin:0;">マークごとにチャネルを分ける場合と分けない場合の、グループ分けと異常検知</p></div>
+          <div class="card"><h3>4. プロセス起因のグループ分けと FB</h3><p class="small muted" style="margin:0;">成膜・熱処理チャンバーの組み合わせをまとめて FB したときの OVL 改善量</p></div>
+        </div>
+        <div class="card tint-accent"><p class="small" style="margin:0;"><b>まとめ:</b> DINOv2 が効く所と効かない所、量産での使い方の提案、注意点と残課題</p></div>
+      </div>
+    </section>
+
+    <!-- 2: CONCLUSIONS -->
+    <section class="slide">
+      <div class="kicker">全体の結論</div>
+      <h2>DINOv2 は補助に回し、主役は Zernike・FB 係数</h2>
+      <div class="body">
+        <div class="cols-3">
+          <div class="card">
+            <div class="stat"><span class="num">0.90 → ≦0.15</span><span class="lbl">教師なし分類の ARI</span></div>
+            <p class="small" style="margin:10px 0 0;">クラスがはっきりした単純な条件では分けられるが、量産のように 10 モード以上が混ざると UMAP＋HDBSCAN の教師なし分類は失敗する。</p>
+          </div>
+          <div class="card">
+            <div class="stat"><span class="num">0.71 → 0.99</span><span class="lbl">ショット 4 点のグループ分け ARI</span></div>
+            <p class="small" style="margin:10px 0 0;">DINOv2 を使うなら画像の作り方が決め手。マークを 1 枚にまとめると Shot 成分が消える。マークごと、または Shot 成分に分解して入れる。</p>
+          </div>
+          <div class="card">
+            <div class="stat"><span class="num">1.37nm</span><span class="lbl">グループ分け FB の OVL 改善（6.47nm から）</span></div>
+            <p class="small" style="margin:10px 0 0;">プロセス起因のグループ分けは、FB 係数を階層クラスタリング（Ward）でまとめる方法が最良。DINOv2 は計測が少ないと不利。</p>
+          </div>
+        </div>
+        <div class="card tint-warn"><p class="small" style="margin:0;"><b>共通の弱点:</b> DINOv2 の特徴量で一番大きく動くのはノイズの大きさで、左右の鏡像（Z2・Z6・Z7 の符号）もほぼ同じとみなす。距離でまとめる手法では、OVL に効く違いより見た目の違いが優先される。</p></div>
+      </div>
+    </section>
+
+    <!-- 3: STORY -->
+    <section class="slide">
+      <div class="kicker">検証の流れ</div>
+      <h2>条件を量産に近づけながら、問いを絞った</h2>
+      <div class="body" style="justify-content:center;gap:6px;">
+        <div class="flow">
+          <div class="flow-box"><div class="t">1. Zernike 合成</div><div class="d">20 クラス（1〜3 モード）<br>モードは読めるか</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box warn"><div class="t">2. 量産想定</div><div class="d">10〜16 モード混合＋異常 6 種<br>教師なしで分かれるか</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">3. ショット 4 点</div><div class="d">Wafer 成分＋Shot 成分<br>画像の作り方の比較</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box accent"><div class="t">4. プロセス FB</div><div class="d">チャンバーの組み合わせ<br>グループ分けで OVL を下げる</div></div>
+        </div>
+        <div class="cols-2" style="margin-top:22px;">
+          <div class="card"><h3>途中で変わった前提</h3><p class="small" style="margin:0;">「量産のように 10 個以上のモードが混ざった状態で分類できなければ意味がない」。検証 1 の好成績（ARI 0.90）は単純な条件の結果と位置付け直した。</p></div>
+          <div class="card"><h3>最終的な目的</h3><p class="small" style="margin:0;">露光機は必ず分けたうえで、成膜・熱処理によるプロセス起因のグループ分けを自動で決めて FB する。判断材料は、グループ数に対する OVL 改善量。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4: PIPELINE -->
+    <section class="slide">
+      <div class="kicker">共通の処理</div>
+      <h2>計測点を画像にして DINOv2 に入れ、距離でまとめる</h2>
+      <div class="body" style="justify-content:center;gap:4px;">
+        <div class="flow">
+          <div class="flow-box"><div class="t">計測点</div><div class="d">71 Shot × 4 マーク＝280 点<br>measX・measY</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">画像化</div><div class="d">Wafer Map に補間<br>R=X、G=Y、B=大きさ</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">平滑化</div><div class="d">ガウス σ（画素）<br>ノイズの模様を消す</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box accent"><div class="t">DINOv2</div><div class="d">dinov2_vits14_reg<br>重み固定・中間層も取得</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">UMAP＋HDBSCAN</div><div class="d">次元圧縮と<br>クラスタ化</div></div>
+        </div>
+        <div class="flow" style="justify-content:center;"><div class="flow-vert-arrow">↕ 比較</div></div>
+        <div class="flow" style="justify-content:center;">
+          <div class="flow-box" style="flex:0 0 520px;"><div class="t">数値の比較対象: Zernike・FB 係数の当てはめ</div><div class="d">計測点に直接最小二乗で当てはめた係数を、同じ手法でまとめる</div></div>
+        </div>
+        <p class="small muted" style="text-align:center;margin-top:16px;">評価はすべて正解の分かる合成データ。ARI は正解との一致度で、1 が完全一致、0 がでたらめと同じ。</p>
+      </div>
+    </section>
+
+    <!-- 5: SECTION 1 -->
+    <section class="slide section-slide">
+      <div class="num">検証 1 / 4 · zernike_synthetic</div>
+      <h1>Zernike 合成（単純な条件）</h1>
+      <p class="subtitle">どのモードを入れたか分かっている 20 クラス・1 万枚で、DINOv2＋UMAP＋HDBSCAN が元の組み合わせを当てられるか。</p>
+    </section>
+
+    <!-- 6: SYNTH SETUP -->
+    <section class="slide">
+      <div class="kicker">検証 1 · 設定</div>
+      <h2>1〜3 モードの組み合わせ 20 クラス、各 500 枚</h2>
+      <div class="body">
+        <table>
+          <tr><th>項目</th><th>設定</th></tr>
+          <tr><td>Wafer</td><td>直径 300mm、10,000 枚。計測点は全 Wafer 共通（Shot 71 個 × マーク 4 点＝280 点、ピッチ 26×33mm）</td></tr>
+          <tr><td>モード</td><td>Fringe Zernike Z2〜Z9 を measX・measY に別々に入れる → 16 モード（例「X:Z4」）</td></tr>
+          <tr><td>正解クラス</td><td>組み合わせ 20 通り（1 モード 6、2 モード 8、3 モード 6）。符号はクラスごとに固定</td></tr>
+          <tr><td>じゃまな成分</td><td>ノイズの大きさを Wafer ごとに変える（SNR が低い Wafer を含む）</td></tr>
+          <tr><td>比べた条件</td><td>補間・平滑化 σ・トークン（CLS／パッチ平均）・UMAP と HDBSCAN のパラメータを総当たり</td></tr>
+        </table>
+        <div class="card tint-accent"><p class="small" style="margin:0;"><b>最良の条件:</b> σ 24〜32 画素（約 32〜43mm）、UMAP n_neighbors=30・min_dist=0.0・n_components=10、HDBSCAN min_cluster_size=200〜300・min_samples=5・leaf。min_dist を 0.1 以上にすると大きく崩れる。</p></div>
+      </div>
+    </section>
+
+    <!-- 7: MODES ARE IN FEATURES -->
+    <section class="slide">
+      <div class="kicker">検証 1 · 抽出</div>
+      <h2>モードの情報は特徴量に入っている</h2>
+      <div class="body">
+        <div class="stat-row" style="display:grid;grid-template-columns:repeat(4,1fr);">
+          <div class="card stat"><span class="num">0.99</span><span class="lbl">モードの有無の AUC（16 モード平均）</span></div>
+          <div class="card stat"><span class="num">0.70〜0.87</span><span class="lbl">係数の R²（線形回帰）</span></div>
+          <div class="card stat"><span class="num">96〜99%</span><span class="lbl">クラスの正解率（ロジスティック回帰）</span></div>
+          <div class="card stat"><span class="num">0.88</span><span class="lbl">第 1 主成分とノイズの大きさの相関</span></div>
+        </div>
+        <div class="cols-2">
+          <div class="card"><h3>読めないのではない</h3><p class="small" style="margin:0;">正解を使って学習すれば、ほぼすべてのモードを読み出せる。最も低い X:Z7 でも AUC 0.90。Z7（コマ）と Z2（傾き）が比較的読みにくい。</p></div>
+          <div class="card tint-warn"><h3>一番大きく動くのはノイズ</h3><p class="small" style="margin:0;">特徴量の主成分はノイズの大きさに沿って並ぶ。距離でまとめる UMAP と HDBSCAN はこれに引っ張られ、平滑化なしでは ARI が最良でも 0.57。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8: NO SMOOTHING -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 1 · 平滑化なし</div>
+      <h2>そのままだと SNR の順に並び、模様で分かれない</h2>
+      <div class="img-wrap"><img src="../../validation/zernike_synthetic/results/figures/04_umap2d_dinov2.png" alt="平滑化なしの DINOv2 特徴量の UMAP 2 次元図。左が正解クラス、右が HDBSCAN の結果"></div>
+      <p class="caption">平滑化なし（nearest 補間・パッチ平均）。SNR が高い Wafer は外側へ細長く伸び、低い Wafer は中央で混ざる。ARI 0.01〜0.57、SNR 0.5 未満の正解率は 19%。</p>
+    </section>
+
+    <!-- 9: SMOOTHED -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 1 · 平滑化あり</div>
+      <h2>強く平滑化すると 20 クラス中 19 クラスが島になる</h2>
+      <div class="img-wrap"><img src="../../validation/zernike_synthetic/results/figures/14_final_umap2d.png" alt="σ32 で平滑化した DINOv2 特徴量の UMAP 2 次元図"></div>
+      <p class="caption">σ 32・パッチ平均。ARI 0.90、正解率 91%。乱数を 5 通り変えても ARI 0.897 ± 0.007。まとまったのは「−X:Z3」と「−X:Z3＋−X:Z7」の組だけ。</p>
+    </section>
+
+    <!-- 10: SIGN FLIP TABLE -->
+    <section class="slide">
+      <div class="kicker">検証 1 · 符号の反転</div>
+      <h2>符号の反転が左右の鏡像になるモードは見分けにくい</h2>
+      <div class="body">
+        <table>
+          <tr><th>モード</th><th>符号の反転に当たる変化</th><th>近い 10 枚の多数決</th><th>正解を使って学習</th></tr>
+          <tr><td>Z4・Z9</td><td>明暗の入れ替わりだけ</td><td>0.96〜1.00</td><td>0.99〜1.00</td></tr>
+          <tr><td>Z5（非点）</td><td>90° 回転</td><td>0.98〜0.99</td><td>1.00</td></tr>
+          <tr><td>Z3・Z8</td><td>上下の鏡像（＝180° 回転）</td><td>0.83〜0.99</td><td>0.97〜1.00</td></tr>
+          <tr><td>Z2（傾き）</td><td>左右の鏡像（＝180° 回転）</td><td>0.90〜0.91</td><td>0.99</td></tr>
+          <tr><td>Z6（非点）</td><td>左右・上下の鏡像、90° 回転</td><td>0.70〜0.77</td><td>0.99〜1.00</td></tr>
+          <tr><td>Z7（コマ）</td><td>左右の鏡像（＝180° 回転）</td><td>0.63〜0.75</td><td>0.87〜0.98</td></tr>
+        </table>
+        <p class="small muted" style="margin:0;">32 クラス（16 モード × ±）× 150 枚、σ 24・パッチ平均。0.5 は当てずっぽうと同じ。範囲は X・Y 成分の値。</p>
+      </div>
+    </section>
+
+    <!-- 11: SIGN FLIP WHY -->
+    <section class="slide">
+      <div class="kicker">検証 1 · 符号の反転</div>
+      <h2>DINOv2 は左右反転した画像をほぼ同じとみなす</h2>
+      <div class="body">
+        <div class="cols-2">
+          <div class="card">
+            <div class="stat"><span class="num">0.996</span><span class="lbl">画像と左右反転した画像の cos 類似度</span></div>
+            <p class="small" style="margin:10px 0 0;">別の Wafer どうしは 0.967、上下反転は 0.992。学習時に左右反転した画像も使っているためと考えられる。</p>
+          </div>
+          <div class="card">
+            <div class="stat"><span class="num">0.43 → 0.97</span><span class="lbl">32 クラスの ARI（DINOv2 → Zernike 係数）</span></div>
+            <p class="small" style="margin:10px 0 0;">Zernike 係数の当てはめは符号がそのまま正負に出るので、ほぼ完全に分かれる。90° 回した画像の特徴量をつなげても 0.52 まで。</p>
+          </div>
+        </div>
+        <div class="card tint-accent"><p class="small" style="margin:0;"><b>使い方:</b> 傾向の「形」だけ分けたいなら、符号違いが 1 つにまとまるのはかえって都合がよい。向きまで区別するなら、Zernike 係数（特に Z2・Z6・Z7 の正負）を併用する。符号の情報自体は特徴量に残っている（学習すれば X:Z7 以外は 0.97 以上）。</p></div>
+      </div>
+    </section>
+
+    <!-- 12: SECTION 2 -->
+    <section class="slide section-slide">
+      <div class="num">検証 2 / 4 · zernike_mixed</div>
+      <h1>量産想定（10〜16 モード混合）</h1>
+      <p class="subtitle">全 Wafer に多数のモードを連続的な強さで混ぜ、Zernike で表せない異常傾向を重ねたとき、異常の種類ごとに分けられるか。</p>
+    </section>
+
+    <!-- 13: MIXED SETUP -->
+    <section class="slide">
+      <div class="kicker">検証 2 · 設定</div>
+      <h2>16 モード中 10〜16 個を混ぜ、異常 6 種のどれかを重ねる</h2>
+      <div class="body">
+        <table>
+          <tr><th>項目</th><th>設定</th></tr>
+          <tr><td>Wafer</td><td>10,000 枚。計測点は検証 1 と同じ 280 点</td></tr>
+          <tr><td>モード混合</td><td>measX・measY × Z2〜Z9 の 16 モードから 10〜16 個を、ランダムな強さ・符号で混ぜる</td></tr>
+          <tr><td>異常傾向（正解 7 クラス）</td><td>外周の跳ね、局所スポット、線状の傷、扇形の段差、Shot 内の傾向、渦、または異常なし</td></tr>
+          <tr><td>画像化</td><td>測定値そのもの（平滑化 σ 0・8・24）と、Zernike を引いた残差（σ 8）の 4 通り</td></tr>
+          <tr><td>特徴量</td><td>第 3・6・9・12 層の CLS・パッチ平均・register トークン</td></tr>
+        </table>
+        <div class="card tint-warn"><p class="small" style="margin:0;"><b>検証 1 との違い:</b> Wafer の違いの大部分が「どのモードがどれだけ入っているか」の連続的な違いになる。クラスの島ができる前提が崩れる。</p></div>
+      </div>
+    </section>
+
+    <!-- 14: MIXED UMAP -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 2 · 教師なし分類</div>
+      <h2>教師なしの分類はできない（ARI 0.03〜0.12）</h2>
+      <div class="img-wrap"><img src="../../validation/zernike_mixed/results/figures/07_umap2d_best.png" alt="DINOv2 で最良の条件の UMAP 2 次元図。左が正解の異常傾向、右が HDBSCAN のクラスタ"></div>
+      <p class="caption">DINOv2 で最良の条件（Zernike 残差・σ 8・パッチ平均第 6 層）。Shot 内の傾向（茶色）だけが離れ、ほかの 6 クラスは 1 つの塊で混ざる。比較の Zernike 当てはめでも ARI 0.15。</p>
+    </section>
+
+    <!-- 15: MIXED LAYERS -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 2 · 情報は残る</div>
+      <h2>浅い層はモードの係数、深い層は異常の種類に強い</h2>
+      <div class="img-wrap"><img src="../../validation/zernike_mixed/results/figures/03_layer_trend.png" alt="層ごとの Zernike 係数の R² と異常傾向の正解率"></div>
+      <p class="caption">16 モードの R² 平均は第 3 層 0.81、最終層 0.54〜0.64（計測点への Zernike 当てはめなら 0.91）。異常 7 クラスの正解率は最大 56%（当てずっぽうは 14%）。384 次元中 191〜271 次元がノイズの大きさと相関。</p>
+    </section>
+
+    <!-- 16: MIXED ANOMALY TYPES -->
+    <section class="slide">
+      <div class="kicker">検証 2 · 異常の種類</div>
+      <h2>異常の種類によって、反応の強さが大きく違う</h2>
+      <div class="body">
+        <table>
+          <tr><th>異常傾向</th><th>見分けやすさ（AUC）</th><th>よく効いた画像化</th></tr>
+          <tr><td>Shot 内の傾向</td><td><b>0.97〜1.00</b></td><td>どの画像化でも</td></tr>
+          <tr><td>線状の傷・扇形の段差</td><td>0.91</td><td>Zernike を引いた残差の画像</td></tr>
+          <tr><td>外周の跳ね</td><td>0.75〜0.85</td><td>苦手</td></tr>
+          <tr><td>局所スポット</td><td>0.67〜0.82</td><td>苦手</td></tr>
+        </table>
+        <div class="cols-2">
+          <div class="card"><h3>弱い異常は見えない</h3><p class="small" style="margin:0;">異常の大きさが Zernike 混合の RMS の 2 割未満だと、異常ありの正解率は 0.18〜0.37。1 倍以上なら 0.90〜0.92。</p></div>
+          <div class="card"><h3>トークンより層</h3><p class="small" style="margin:0;">CLS・パッチ平均・register 4 個はほぼ同じ情報を持つ。違いが出るのは層の深さ。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 17: SECTION 3 -->
+    <section class="slide section-slide">
+      <div class="num">検証 3 / 4 · shot4_channels</div>
+      <h1>ショット 4 点計測</h1>
+      <p class="subtitle">1 Shot あたり 4 マークを計測したとき、マークごとにチャネルを分けて DINOv2 に入れると、グループ分けと異常検知は良くなるか。</p>
+    </section>
+
+    <!-- 18: SHOT4 VIEWS -->
+    <section class="slide">
+      <div class="kicker">検証 3 · 画像の作り方</div>
+      <h2>同じ計測点から 3 通りの画像を作って比べた</h2>
+      <div class="body">
+        <table>
+          <tr><th>画像化</th><th>中身</th><th>1 Wafer あたり</th></tr>
+          <tr><td><b>A まとめる</b></td><td>全マークの点を 1 枚の Wafer Map にする（従来の Notebook と同じ）</td><td>1 枚</td></tr>
+          <tr><td><b>B マークごと</b></td><td>マーク番号ごとに 1 枚ずつの Wafer Map にし、特徴量をつなげる</td><td>4 枚</td></tr>
+          <tr><td><b>C Shot 成分に分解</b></td><td>Shot ごとに 4 点へ 1 次の式を当てはめ、Shot 中心のずれと Shot 内の倍率・回転・直交度に分ける</td><td>2 枚</td></tr>
+        </table>
+        <div class="card"><p class="small" style="margin:0;">合成 Wafer は「Wafer 成分（Zernike 10〜16 モードの混合）＋Shot 成分＋ホワイトノイズ」。正常は 8 グループ（Wafer 成分の形 4 × Shot 成分の形 2）。異常は Wafer 面 5 種と Shot 内（マーク間）だけに出る 3 種。</p></div>
+      </div>
+    </section>
+
+    <!-- 19: SHOT4 GROUPING -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 3 · グループ分け</div>
+      <h2>マークを分けるとグループ分けの ARI が 0.71 → 0.99</h2>
+      <div class="img-wrap"><img src="../../validation/shot4_channels/results/figures/02_grouping.png" alt="画像化ごとのグループ分けの指標の棒グラフ"></div>
+      <p class="caption">A は Shot 成分の形だけが違うグループを取り違える（UMAP＋HDBSCAN の ARI 0.71）。B 0.99、C 0.99。4 枚の特徴量を平均すると 0.60 に悪化。数値の Zernike 当てはめも 0.95〜0.98。</p>
+    </section>
+
+    <!-- 20: SHOT4 DETECTION -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 3 · 異常検知</div>
+      <h2>Shot 内の異常は分けると拾いやすいが、検知全体はまだ弱い</h2>
+      <div class="img-wrap"><img src="../../validation/shot4_channels/results/figures/04_detection_auc.png" alt="画像化ごと・異常の種類ごとの AUC のヒートマップ"></div>
+      <p class="caption">右の 3 列が Shot 内の異常。平均 AUC は A 0.64 → B・C 0.76〜0.77。Wafer 面の異常は数値の Zernike 当てはめ（0.87）が上。誤報 1% での全体の検出率は 6〜22%。</p>
+    </section>
+
+    <!-- 21: SHOT4 RECOMMENDATION -->
+    <section class="slide">
+      <div class="kicker">検証 3 · 勧める構成</div>
+      <h2>Shot 成分に分解（C）を基本に、異常検知は 2 本立て</h2>
+      <div class="body">
+        <div class="cols-3">
+          <div class="card tint-accent"><h3>グループ分け</h3><p class="small" style="margin:0;">C（σ 8・第 3〜6 層）。画像は 2 枚で済み、k-means でも ARI 0.96。</p></div>
+          <div class="card"><h3>Wafer 面の異常</h3><p class="small" style="margin:0;">数値の Zernike 当てはめ（AUC 0.87）。DINOv2 より強い。</p></div>
+          <div class="card"><h3>Shot 内の異常</h3><p class="small" style="margin:0;">C か B の DINOv2 特徴量。異常が Wafer 成分の 0.5〜0.8 倍のとき、誤報 1% で 58〜71% を拾う（A は 18%）。</p></div>
+        </div>
+        <div class="cols-2">
+          <div class="card tint-warn"><h3>まとめると消える</h3><p class="small" style="margin:0;">1 枚にまとめると Shot 内の傾向は細かい市松模様になり、σ 8 の平滑化でさらに消える（Shot 成分の近傍一致率 0.93 → 0.81）。</p></div>
+          <div class="card tint-warn"><h3>平均せずつなげる</h3><p class="small" style="margin:0;">マークごとの特徴量を平均するとマーク間の差が打ち消され、A より悪くなる（ARI 0.60）。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 22: SECTION 4 -->
+    <section class="slide section-slide">
+      <div class="num">検証 4 / 4 · process_grouping_fb</div>
+      <h1>プロセス起因のグループ分けと FB</h1>
+      <p class="subtitle">露光機は必ず分けたうえで、成膜・熱処理チャンバーの組み合わせを指定した数のグループにまとめて FB したとき、OVL はどれだけ下がるか。</p>
+    </section>
+
+    <!-- 23: FB SETUP -->
+    <section class="slide">
+      <div class="kicker">検証 4 · 想定</div>
+      <h2>チャンバー間では歪みの形が回転・反転して出る</h2>
+      <div class="body" style="gap:12px;">
+        <div class="flow">
+          <div class="flow-box"><div class="t">成膜 5 チャンバー</div><div class="d">D1-C1〜C3、D2-C1・C2</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">熱処理 4 チャンバー</div><div class="d">H1-C1・C2、H2-C1・C2</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box accent"><div class="t">露光機 E1〜E3</div><div class="d">補正値は露光機 × グループ<br>Z1〜Z16＋Shot 内 1 次</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">計測 2 枚 / Lot</div><div class="d">指数加重移動平均<br>（重み 0.4）で更新</div></div>
+        </div>
+        <table>
+          <tr><th>装置</th><th>チャンバー間の違い</th><th>C1 との違い（RMS）</th></tr>
+          <tr><td>成膜 D1</td><td>C3 はほぼ同じ、C2 は 180° 回転</td><td>0.21nm／2.38nm</td></tr>
+          <tr><td>成膜 D2</td><td>C2 は左右反転</td><td>2.23nm</td></tr>
+          <tr><td>熱処理 H1</td><td>C2 は 90° 回転</td><td>1.48nm</td></tr>
+          <tr><td>熱処理 H2</td><td>C2 はほぼ同じ</td><td>0.21nm</td></tr>
+        </table>
+        <p class="small muted" style="margin:0;">組み合わせ 20 通り、真に違うグループは 12 個。学習 360 Lot（2,880 枚計測）で分け方を決め、量産 1,200 Lot（30,000 枚）で OVL を評価。</p>
+      </div>
+    </section>
+
+    <!-- 24: CHAMBER FIELDS -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 4 · チャンバーの歪み</div>
+      <h2>同じ形の回転・反転は、別の装置と同じくらい違う</h2>
+      <div class="img-wrap"><img src="../../validation/process_grouping_fb/results/figures/01_chamber_fields.png" alt="成膜 5 チャンバーと熱処理 4 チャンバーの歪みの矢印図"></div>
+      <p class="caption">上段が成膜、下段が熱処理（真の値）。回転・反転したチャンバーの違い（1.5〜2.4nm）は、別の装置どうしの違い（成膜 2.1〜2.3nm、熱処理 1.5〜1.6nm）と同程度。</p>
+    </section>
+
+    <!-- 25: IMPROVEMENT CURVES -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 4 · グループ数と改善量</div>
+      <h2>4 グループで最大の 73%、8 グループで 90%</h2>
+      <div class="img-wrap"><img src="../../validation/process_grouping_fb/results/figures/02_improvement_curves.png" alt="指定したグループ数ごとの OVL 改善量の折れ線グラフ"></div>
+      <p class="caption">分けない場合 6.47nm → 12 グループ 5.10nm（改善 1.37nm、最大）。20 通りすべて分けると 5.13nm で少し悪化。下限（Wafer ごとに自分で補正）は 2.56nm。</p>
+    </section>
+
+    <!-- 26: METHOD TABLE -->
+    <section class="slide">
+      <div class="kicker">検証 4 · 11 手法の比較</div>
+      <h2>FB 係数＋階層（Ward）がどのグループ数でも最大</h2>
+      <div class="body">
+        <table>
+          <tr><th>手法（改善量 nm）</th><th>G=2</th><th>G=3</th><th>G=4</th><th>G=6</th><th>G=8</th><th>G=12</th></tr>
+          <tr><td><b>FB 係数＋階層（Ward）</b></td><td><b>0.43</b></td><td><b>0.74</b></td><td><b>0.99</b></td><td><b>1.14</b></td><td><b>1.23</b></td><td><b>1.37</b></td></tr>
+          <tr><td>FB 係数＋k-means／入れ替えで最適化</td><td>0.43</td><td>0.74</td><td>0.99</td><td>1.14</td><td>1.23</td><td>1.37</td></tr>
+          <tr><td>FB 係数＋階層（平均・最遠）</td><td>0.42</td><td>0.74</td><td>0.99</td><td>1.12〜1.14</td><td>1.21</td><td>1.37</td></tr>
+          <tr><td>FB 係数＋スペクトラル</td><td>0.43</td><td>0.74</td><td>0.99</td><td>1.14</td><td>1.09</td><td>1.30</td></tr>
+          <tr><td>FB 係数＋決定木（通過チャンバー）</td><td>0.31</td><td>0.67</td><td>0.99</td><td>1.14</td><td>1.22</td><td>1.37</td></tr>
+          <tr><td>FB 係数＋工程ごとにまとめて掛け合わせ</td><td>0.43</td><td>0.74</td><td>0.99</td><td>0.98</td><td>1.22</td><td>1.37</td></tr>
+          <tr><td>DINOv2 A まとめる＋Ward</td><td>0.43</td><td>0.69</td><td>0.99</td><td>1.08</td><td>1.23</td><td>1.37</td></tr>
+          <tr><td>DINOv2 B・C＋Ward</td><td>0.21</td><td>0.43</td><td>0.66</td><td>0.92</td><td>1.22</td><td>1.37</td></tr>
+        </table>
+        <p class="small muted" style="margin:0;">Ward は G を増やしても今のグループを 2 つに分けるだけなので、段階的に増やす運用に向く。DINOv2 B・C は H1 と H2 の見た目の違いを先に分け、OVL に効く成膜の違いをまとめてしまう。</p>
+      </div>
+    </section>
+
+    <!-- 27: ROTATION -->
+    <section class="slide">
+      <div class="kicker">検証 4 · 回転・反転</div>
+      <h2>装置だけで分けると、同じ 4 グループでも改善が半分</h2>
+      <div class="body">
+        <div class="cols-2">
+          <div class="col">
+            <div class="img-wrap"><img src="../../validation/process_grouping_fb/results/figures/05_rotation_pairs.png" alt="チャンバー 2 つの関係ごとの近さの棒グラフ"></div>
+          </div>
+          <div class="col">
+            <div class="card">
+              <div class="stat"><span class="num">0.47 → 0.99nm</span><span class="lbl">4 グループの改善量（装置単位 → 自動）</span></div>
+              <p class="small" style="margin:10px 0 0;">「同じ装置だから同じ補正値」とすると、回転・反転したチャンバーの補正が打ち消し合う。</p>
+            </div>
+            <div class="card"><p class="small" style="margin:0;">どの特徴量でも、回転・反転したチャンバーは「ほぼ同じ」チャンバー（近さ 0.22〜0.34）よりはっきり遠い。一番近く見えるのは 90° 回転（0.56〜0.76）。</p></div>
+          </div>
+        </div>
+        <p class="small muted" style="margin:0;">近さは、別の装置どうしの距離を 1 としたときの値。</p>
+      </div>
+    </section>
+
+    <!-- 28: LEARNING SIZE -->
+    <section class="slide" style="padding-bottom:84px;">
+      <div class="kicker">検証 4 · 学習用の計測</div>
+      <h2>FB 係数なら組み合わせ 1 通りあたり 8 枚で正解の分け方</h2>
+      <div class="img-wrap"><img src="../../validation/process_grouping_fb/results/figures/06_learning_size.png" alt="学習用の計測枚数ごとの改善量の折れ線グラフ"></div>
+      <p class="caption">G=12 で正解と一致するのに要した枚数：FB 係数 8 枚、DINOv2 B・C 32 枚、A 144 枚。工程ごとにまとめて掛け合わせる手法は 4 枚でも正解（組み合わせで初めて出る歪みは捉えられない）。</p>
+    </section>
+
+    <!-- 29: WHERE DINOV2 WORKS -->
+    <section class="slide">
+      <div class="kicker">まとめ</div>
+      <h2>DINOv2 が効く所と効かない所</h2>
+      <div class="body" style="justify-content:center;">
+        <div class="lane">
+          <div class="lane-label parallel">効く</div>
+          <div class="lane-track"><span class="small" style="flex:1;">Zernike で表せない Shot 内の傾向（AUC 0.97〜1.00）、線状の傷・扇形の段差（残差画像で 0.91）。Shot 成分の形の違い（B・C の画像化で ARI 0.99）。<span class="tag tag-new">補助として使う</span></span></div>
+        </div>
+        <div class="lane">
+          <div class="lane-label optional">数値が上</div>
+          <div class="lane-track"><span class="small" style="flex:1;">Zernike で表せる成分の係数（当てはめ R² 0.91 vs DINOv2 0.81）、Wafer 面の異常（0.87）、符号・向きの区別（ARI 0.97 vs 0.43）、FB のグループ分け。<span class="tag tag-existing">係数の当てはめ</span></span></div>
+        </div>
+        <div class="lane">
+          <div class="lane-label critical">効かない</div>
+          <div class="lane-track"><span class="small" style="flex:1;">多数のモードが混ざった量産データの教師なし分類（ARI ≦0.15）、弱い異常（混合の 2 割未満）、計測が少ないときのグループ分け。<span class="tag tag-critical">単独では使わない</span></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 30: PROPOSAL -->
+    <section class="slide">
+      <div class="kicker">まとめ · 量産での使い方の提案</div>
+      <h2>係数で FB とグループ分け、残差を DINOv2 で見る</h2>
+      <div class="body" style="justify-content:center;gap:4px;">
+        <div class="flow">
+          <div class="flow-box"><div class="t">計測（ショット 4 点）</div><div class="d">装置名だけでなく<br>チャンバー名まで記録</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box accent"><div class="t">FB 係数に当てはめ</div><div class="d">露光機ごとの平均を引く<br>Z1〜Z16＋Shot 内 1 次</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box accent"><div class="t">Ward でグループ分け</div><div class="d">組み合わせごと 8〜16 枚<br>説明割合を見て G を決める</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-box"><div class="t">グループ別 FB</div><div class="d">説明割合の低下を<br>監視して見直す</div></div>
+        </div>
+        <div class="flow" style="justify-content:center;"><div class="flow-vert-arrow">↓ 当てはめの残差</div></div>
+        <div class="flow" style="justify-content:center;">
+          <div class="flow-box" style="flex:0 0 640px;"><div class="t">DINOv2（Shot 成分に分解した画像、σ 8・第 3〜6 層）</div><div class="d">Shot 内の異常、局所的な歪みの確認。正解付き Wafer での判定か、正常からの離れ具合で拾う</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 31: CLOSING -->
+    <section class="slide">
+      <div class="kicker">注意点と残課題</div>
+      <h2>結果はすべて合成データ、実データでの確認が次</h2>
+      <div class="body">
+        <div class="cols-2">
+          <div class="col">
+            <h3>前提と限界</h3>
+            <ul class="small">
+              <li>モードの形・大きさ、異常の形、ドリフト、ノイズはすべて仮定</li>
+              <li>条件は同じデータで選んだので、最良値はやや楽観的</li>
+              <li>FB の更新方法は 1 通り（重み 0.4、Lot あたり 2 枚）</li>
+              <li>回転は 90°・180°、反転は左右だけを試した</li>
+              <li>露光機と成膜の組み合わせで歪みが変わる場合は未検討</li>
+            </ul>
+          </div>
+          <div class="col">
+            <h3>残課題 <span class="muted small">（未実施）</span></h3>
+            <ul class="list-todo small">
+              <li>実データでの確認（計測値・装置とチャンバーの履歴）</li>
+              <li>Windows の社内端末での実行確認</li>
+              <li>組み合わせが数百になる場合の推定方法</li>
+              <li>Notebook への平滑化・残差処理の追加（判断待ち）</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card tint-accent"><p class="small" style="margin:0;"><b>各検証の詳細:</b> <code class="inline">validation/&lt;検証名&gt;/report/</code> の HTML レポートと <code class="inline">results/</code> の表。再実行の手順は各フォルダの README。</p></div>
+      </div>
+    </section>
+
+    <!-- SLIDES END -->
+  </div>
+</div>
+
+<div class="hud">
+  <button class="nav-btn" id="prevBtn" aria-label="前のスライド">◂</button>
+  <div class="counter"><span id="counterCur">1</span> / <span id="counterTotal">1</span></div>
+  <button class="nav-btn" id="nextBtn" aria-label="次のスライド">▸</button>
+</div>
+
+<script>
+(function(){
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var total = slides.length;
+  var deck = document.getElementById('deck');
+  var progressBar = document.getElementById('progressBar');
+  var counterCur = document.getElementById('counterCur');
+  var counterTotal = document.getElementById('counterTotal');
+  counterTotal.textContent = total;
+
+  var current = 0;
+  var overview = false;
+
+  function setOverview(on){
+    overview = on;
+    deck.classList.toggle('overview', on);
+    if (on){ history.replaceState(null, '', '#overview'); }
+    else { render(); }
+  }
+
+  // click: in overview, jump to the clicked slide; otherwise advance
+  // (except on links/buttons)
+  deck.addEventListener('click', function(e){
+    if (overview){
+      var s = e.target.closest('.slide');
+      if (s){ setOverview(false); go(slides.indexOf(s)); }
+      return;
+    }
+    if (e.target.closest('a, button')) return;
+    go(current + 1);
+  });
+
+  function clamp(i){ return Math.max(0, Math.min(total - 1, i)); }
+
+  function render(){
+    slides.forEach(function(s, i){ s.classList.toggle('active', i === current); });
+    counterCur.textContent = current + 1;
+    progressBar.style.width = (((current + 1) / total) * 100) + '%';
+    history.replaceState(null, '', '#' + (current + 1));
+  }
+
+  function go(i){
+    current = clamp(i);
+    render();
+  }
+
+  document.getElementById('prevBtn').addEventListener('click', function(){ go(current - 1); });
+  document.getElementById('nextBtn').addEventListener('click', function(){ go(current + 1); });
+
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape'){ setOverview(!overview); return; }
+    if (overview) return;
+    if (['ArrowRight','ArrowDown','PageDown',' '].indexOf(e.key) > -1){ go(current + 1); e.preventDefault(); }
+    else if (['ArrowLeft','ArrowUp','PageUp'].indexOf(e.key) > -1){ go(current - 1); e.preventDefault(); }
+    else if (e.key === 'Home'){ go(0); }
+    else if (e.key === 'End'){ go(total - 1); }
+    else if (e.key === 'n' || e.key === 'N'){ deck.classList.toggle('show-notes'); }
+  });
+
+  function initFromHash(){
+    if ((location.hash || '') === '#overview'){ setOverview(true); return; }
+    var h = parseInt((location.hash || '').replace('#',''), 10);
+    current = isNaN(h) ? 0 : clamp(h - 1);
+    render();
+  }
+  window.addEventListener('hashchange', initFromHash);
+
+  function scaleDeck(){
+    var sw = window.innerWidth / 1280;
+    var sh = window.innerHeight / 720;
+    var scale = Math.min(sw, sh, 1.3);
+    deck.style.transform = 'scale(' + scale + ')';
+  }
+  window.addEventListener('resize', scaleDeck);
+
+  initFromHash();
+  scaleDeck();
+})();
+</script>
+
+</body>
+</html>
