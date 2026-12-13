@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="10〜16個のZernikeモードをランダムに混ぜ、Zernikeでは表せない異常傾向を重ねた量産想定の合成Wafer 1万枚で、DINOv2特徴量・UMAP・HDBSCANを評価したレポート。">
+  <title>量産想定の合成データ検証レポート（多モード混合＋異常傾向）</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="procedure-guide.css">
+  <script src="procedure-guide.js" defer></script>
+  <style>
+    /* レポート用の追加（図と数値の強調） */
+    figure { margin: 18px 0; }
+    figure img { display: block; max-width: 100%; height: auto; border: 1px solid #d9e0ea; border-radius: 8px; background: #fff; }
+    figcaption { margin-top: 6px; font-size: 13px; color: #4a5a70; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tr.best td { background: #eef6ee; font-weight: 600; }
+    .key-number { font-size: 22px; font-weight: 700; color: #10233f; display: block; }
+  </style>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main-content">本文へ移動</a>
+
+  <button id="toc-toggle" class="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
+    <span aria-hidden="true">☰</span> 目次
+  </button>
+
+  <aside id="sidebar" class="sidebar" aria-label="目次">
+    <div class="sidebar-header">
+      <p class="eyebrow">Validation Report</p>
+      <p class="sidebar-title">量産想定の検証</p>
+      <p class="sidebar-subtitle">多モード混合 × 異常傾向</p>
+    </div>
+    <nav>
+      <ol class="toc-list">
+        <li><a href="#summary">1. 結論</a></li>
+        <li><a href="#design">2. 検証の作り方</a></li>
+        <li><a href="#zernike">3. 混ざったモードを読み出せるか</a></li>
+        <li><a href="#anomaly">4. 異常傾向を見分けられるか</a></li>
+        <li><a href="#response">5. どの特徴量が何に反応するか</a></li>
+        <li><a href="#clustering">6. UMAP・HDBSCANで分類できるか</a></li>
+        <li><a href="#proposal">7. 量産での使い方の提案</a></li>
+        <li><a href="#limitations">8. 注意点と残課題</a></li>
+        <li><a href="#reproduce">9. 再実行の方法</a></li>
+      </ol>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="status-dot" aria-hidden="true"></span>
+      合成データのみ使用
+    </div>
+  </aside>
+  <div id="sidebar-overlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+  <main id="main-content" class="main-content">
+    <header class="hero">
+      <div class="hero-content">
+        <p class="eyebrow">Validation Report · Synthetic Data</p>
+        <h1>量産を想定した合成Waferによる検証<br><span>多数のZernikeモードの混合＋Zernikeでは表せない異常傾向</span></h1>
+        <p class="hero-lead">
+          すべてのWaferに10〜16個のZernikeモードをランダムな強さ・符号で混ぜ、そのうえに6種類の異常傾向のどれか（または異常なし）を重ねた合成Wafer 1万枚を作りました。
+          DINOv2-S/14-regの特徴量が、混ざったモードと異常傾向のそれぞれにどう反応するか、UMAPとHDBSCANで異常傾向ごとに分類できるかを調べました。
+        </p>
+        <div class="hero-badges" aria-label="文書情報">
+          <span>Wafer: 10,000枚 / 異常傾向7クラス</span>
+          <span>モデル: dinov2_vits14_reg（重み固定）</span>
+          <span>作成日: 2026/12/13</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============================================================ -->
+    <section id="summary" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">01</span>
+        <div>
+          <p class="section-kicker">Summary</p>
+          <h2>結論</h2>
+        </div>
+      </div>
+
+      <div class="card-grid three-columns">
+        <article class="feature-card">
+          <span class="card-label">Clustering</span>
+          <h3>教師なしの分類はできない</h3>
+          <p><span class="key-number">ARI 0.03〜0.12</span>UMAP＋HDBSCANでは、異常傾向ごとのまとまりがほとんどできませんでした。比較のZernike当てはめでも0.15です。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Information</span>
+          <h3>情報は特徴量に残っている</h3>
+          <p><span class="key-number">正解率 56%（7クラス）</span>正解を使って学習すれば、当てずっぽう（14%）よりはるかに当たります。Shot内の傾向はAUC 0.97〜1.00です。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Response</span>
+          <h3>一番強く反応するのはノイズ</h3>
+          <p><span class="key-number">384次元中191〜271次元</span>がノイズの大きさと相関しました。各モードの情報は多くの次元に薄く広がっています。</p>
+        </article>
+      </div>
+
+      <ul>
+        <li><strong>前回の検証（ARI 0.90）は、クラスがはっきり分かれた単純な条件での結果でした。</strong>
+          量産のように多数のモードが連続的な強さで混ざると、Waferの違いの大部分は「どのモードがどれだけ入っているか」の連続的な違いになり、UMAPとHDBSCANは異常傾向ごとの島を作れません。</li>
+        <li><strong>混ざったモードの係数は、DINOv2の浅い層からある程度読み出せます</strong>（16モードのR²平均：第3層0.81、最終層0.54〜0.64）。
+          ただし、計測点にZernikeを当てはめれば0.91で、DINOv2を使う利点はありません。コマ（Z7・Z8）と傾き・非点の一部（Z2・Z6）が苦手です。</li>
+        <li><strong>異常傾向への反応は、種類によって大きく違います。</strong>Shot内の傾向は確実に（AUC 0.97〜1.00）、線状の傷と扇形の段差はZernikeを引いた残差の画像で良く（0.91）、
+          局所スポット（0.67〜0.82）と外周の跳ね（0.75〜0.85）は苦手でした。異常が弱い（Zernike混合のRMSの2割未満）と、どの方法でも見分けられません。</li>
+        <li><strong>CLS・パッチ平均・register 4個は、ほぼ同じ情報を持っています。</strong>違いが出るのは層で、浅い層ほどモードの係数、深い層ほど異常傾向の種類に強くなります。</li>
+        <li><strong>量産で使うなら、DINOv2＋UMAP＋HDBSCANだけで分類するのはやめ、役割を分けることを勧めます</strong>（<a href="#proposal">第7章</a>）。
+          Zernikeで表せる成分は係数の当てはめで扱い、残差をDINOv2で特徴量にして、正解付きのWaferで学習した判定か「正常からの離れ具合」で異常を拾う形です。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="design" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">02</span>
+        <div>
+          <p class="section-kicker">Design</p>
+          <h2>検証の作り方</h2>
+        </div>
+      </div>
+
+      <h3>合成Waferの作り方</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>項目</th><th>設定</th></tr></thead>
+          <tbody>
+            <tr><td>Wafer・計測点</td><td>直径300mm、10,000枚。計測点の配置は前回と同じ（Shot 71個 × Mark 4点 = 280点）</td></tr>
+            <tr><td>Zernikeの混合</td><td>16モード（measX・measY × Fringe Z2〜Z9）から、Waferごとに<strong>10〜16個</strong>をランダムに選んで混ぜる。係数の大きさは0.3〜8nmの対数一様乱数、符号もランダム。どのモードが強いかはWaferごとに入れ替わる（最も強いモードが係数の絶対値の合計に占める割合は中央値21%）</td></tr>
+            <tr><td>異常傾向</td><td>7クラス（異常なし＋下表の6種類）のどれか1つを各Waferに重ねる。各クラス約1,430枚。強さ（最大の変位）は3〜10nm、場所・向き・幅もランダム</td></tr>
+            <tr><td>ノイズ・ずれ</td><td>点ごとに独立な正規ノイズ（標準偏差はWaferごとに0.5〜4nm）、X・Yに標準偏差1nmのずれ</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>異常傾向</th><th>形</th><th class="num">異常のRMS ÷ Zernike混合のRMS（中央値）</th></tr></thead>
+          <tbody>
+            <tr><td>外周の跳ね</td><td>半径の75%より外側だけ、半径方向に急に跳ねる</td><td class="num">0.33</td></tr>
+            <tr><td>局所スポット</td><td>1か所（幅15〜30mm）だけ決まった向きにずれる</td><td class="num">0.22</td></tr>
+            <tr><td>線状の傷</td><td>直線に沿った細い帯（半幅8〜15mm）が、帯と直角の向きにずれる</td><td class="num">0.41</td></tr>
+            <tr><td>扇形の段差</td><td>60〜120°の扇形の範囲だけ一様にずれる（境目で段差）</td><td class="num">0.70</td></tr>
+            <tr><td>Shot内の傾向</td><td>すべてのShotで同じ、Shot内の倍率・回転</td><td class="num">0.71</td></tr>
+            <tr><td>渦</td><td>中ほどが最も強い回転（回転の強さが半径で変わる）</td><td class="num">1.09</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        どれもZ2〜Z9の組み合わせでは表せない形です。ただし渦と外周の跳ねは、Z10〜Z16などの高次の項である程度は表せます。
+        正解表 <code>results/answer_key.csv</code> には、Waferごとの異常傾向の種類と形、16モードの係数、ノイズの大きさが入っています。
+      </p>
+      <figure>
+        <img src="../results/figures/01_examples.png" alt="異常傾向7クラスそれぞれについて、測定値の画像、異常傾向だけの画像、Zernikeを引いた残差の画像を2例ずつ並べた図" width="1304" height="1633" loading="lazy">
+        <figcaption>図1　合成Waferの例。左から「測定値の画像」「異常傾向だけ」「Zernikeを引いた残差の画像」を2例ずつ並べています。測定値の画像では、異常傾向は多数のモードの混合に埋もれてほとんど見えません。</figcaption>
+      </figure>
+
+      <h3>画像の作り方と特徴量</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>画像の作り方</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td>測定値・平滑化なし</td><td>前回と同じ画像化（linear補間、R=measX、G=measY、B=大きさ）</td></tr>
+            <tr><td>測定値・σ8</td><td>σ 8画素（約11mm）で平滑化。局所的な傾向を残す程度</td></tr>
+            <tr><td>測定値・σ24</td><td>σ 24画素（約32mm）で平滑化。前回の検証でZernikeの分類に最良だった強さ</td></tr>
+            <tr><td>Zernike残差・σ8</td><td>Waferごとに計測点へZ1〜Z16を当てはめて引き、残りをσ 8画素で平滑化して画像にする</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        それぞれについて、DINOv2の<strong>第3・6・9・12層（12が最終層）のCLSトークンとパッチトークンの平均</strong>、最終層の<strong>register トークン4個</strong>を保存しました（各384次元）。
+        比較として、28×28画素に縮めた画像の画素、Zernike係数の当てはめ（Z1〜Z16 × X・Yの係数とその絶対値）、それに残差の場所別RMS（内外2つ × 8方位）を加えたものも評価しました。
+      </p>
+
+      <h3>評価の仕方</h3>
+      <ul>
+        <li><strong>読み出し</strong>：正解を使う線形の判定（リッジ回帰・ロジスティック回帰、5分割の交差検証）で、特徴量に情報が入っているかを見ます。モードの係数はR²、異常傾向は7クラスの正解率と種類ごとのAUC（その種類か、それ以外かの見分けやすさ。0.5が当てずっぽう、1が完全）です。</li>
+        <li><strong>次元ごと・場所ごとの反応</strong>：最終層の384次元それぞれと各要因の相関、パッチトークン16×16が異常のある場所で変わるかを見ます。</li>
+        <li><strong>UMAP＋HDBSCAN</strong>：前回の推奨条件（<code>n_neighbors=30, min_dist=0.0, n_components=10</code>）で次元を縮め、HDBSCANは16通りの条件から異常傾向の正解とのARIが最も良いものを選びました（甘めの評価）。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="zernike" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">03</span>
+        <div>
+          <p class="section-kicker">Mixed modes</p>
+          <h2>混ざったモードを読み出せるか</h2>
+        </div>
+      </div>
+      <figure>
+        <img src="../results/figures/02_probe_heatmap.png" alt="特徴量の組ごとに、16モードの係数のR²と異常傾向6種のAUCを並べたヒートマップ" width="2218" height="887" loading="lazy">
+        <figcaption>図2　特徴量の組（最終層）ごとの読み出しやすさ。左は16モードの係数とノイズの大きさのR²、右は異常傾向のAUCと7クラスの正解率（当てずっぽうは0.14）です。</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">16モードのR²平均</th><th class="num">苦手なモード（R²）</th></tr></thead>
+          <tbody>
+            <tr class="best"><td>DINOv2 測定値・σ8｜CLS 第3層（DINOv2で最良）</td><td class="num">0.81</td><td class="num">X:Z7 0.63、Y:Z8 0.64</td></tr>
+            <tr><td>DINOv2 測定値・σ24｜CLS 最終層</td><td class="num">0.64</td><td class="num">X:Z7 0.25、Y:Z7 0.34</td></tr>
+            <tr><td>DINOv2 測定値・σ8｜パッチ平均 最終層</td><td class="num">0.54</td><td class="num">X:Z7 0.19、X:Z6 0.27</td></tr>
+            <tr><td>比較：縮小画像の画素（測定値・σ8）</td><td class="num">0.91</td><td class="num">X:Z8 0.78、Y:Z7 0.78</td></tr>
+            <tr><td>比較：Zernike係数の当てはめ</td><td class="num">0.91</td><td class="num">X:Z8 0.76、Y:Z7 0.78</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>読み取れること</h3>
+      <ul>
+        <li><strong>10個以上のモードが混ざっていても、DINOv2の特徴量から各モードの係数をある程度当てられます。</strong>ただし最良の第3層でもR² 0.81で、Zernikeの当てはめや画素そのもの（0.91）には届きません。</li>
+        <li><strong>最終層ほど、モードの係数の情報は薄れます</strong>（第3層0.81 → 最終層0.54）。DINOv2の深い層は「何が写っているか」をまとめる方向に働き、連続的な量の情報は浅い層の方に多く残ります（<a href="#response">第5章</a>）。</li>
+        <li><strong>モードの得手・不得手</strong>：Z4（デフォーカス）とZ9（球面）は最終層でもR² 0.6〜0.9で読み出せます。コマ（Z7・Z8）と、Z2・Z6は苦手です。
+          係数が2nm以上のWaferに限って符号を当てると、Z7は0.76〜0.86、Z6は0.82〜0.95でした（Zernike当てはめは0.98以上）。前回の追加検証と同じく、左右の鏡像になるモードが苦手です。</li>
+        <li>Zernikeを引いた残差の画像からは、当然ながら係数は読み出せません（R² ≒ 0）。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="anomaly" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">04</span>
+        <div>
+          <p class="section-kicker">Anomalies</p>
+          <h2>異常傾向を見分けられるか（正解を使った読み出し）</h2>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">7クラスの正解率</th><th class="num">外周の跳ね</th><th class="num">局所スポット</th><th class="num">線状の傷</th><th class="num">扇形の段差</th><th class="num">Shot内</th><th class="num">渦</th></tr></thead>
+          <tbody>
+            <tr><td>DINOv2 測定値・σ8｜パッチ平均 第9層（DINOv2で最良）</td><td class="num">0.56</td><td class="num">0.85</td><td class="num">0.78</td><td class="num">0.86</td><td class="num">0.88</td><td class="num">0.98</td><td class="num">0.95</td></tr>
+            <tr><td>DINOv2 測定値・平滑化なし｜CLS 最終層</td><td class="num">0.53</td><td class="num">0.85</td><td class="num">0.74</td><td class="num">0.81</td><td class="num">0.83</td><td class="num">1.00</td><td class="num">0.94</td></tr>
+            <tr><td>DINOv2 測定値・σ24｜CLS 最終層</td><td class="num">0.44</td><td class="num">0.75</td><td class="num">0.68</td><td class="num">0.75</td><td class="num">0.81</td><td class="num">0.87</td><td class="num">0.94</td></tr>
+            <tr><td>DINOv2 Zernike残差・σ8｜パッチ平均 最終層</td><td class="num">0.49</td><td class="num">0.75</td><td class="num">0.82</td><td class="num">0.91</td><td class="num">0.91</td><td class="num">0.99</td><td class="num">0.75</td></tr>
+            <tr><td>比較：縮小画像の画素（測定値・σ8）</td><td class="num">0.31</td><td class="num">0.73</td><td class="num">0.60</td><td class="num">0.57</td><td class="num">0.59</td><td class="num">0.68</td><td class="num">0.90</td></tr>
+            <tr class="best"><td>比較：Zernike当てはめ＋残差の場所別RMS</td><td class="num">0.63</td><td class="num">0.97</td><td class="num">0.79</td><td class="num">0.84</td><td class="num">0.92</td><td class="num">0.94</td><td class="num">0.98</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">異常傾向の6列はAUC（その種類か、それ以外か）。当てずっぽうは正解率0.14、AUC 0.5です。</p>
+      <figure>
+        <img src="../results/figures/09_ratio_accuracy.png" alt="異常の強さごとの、異常傾向の正解率の折れ線グラフ" width="845" height="476" loading="lazy">
+        <figcaption>図3　異常の強さ（異常のRMS ÷ Zernike混合のRMS）ごとの正解率（異常ありのWafer）。比が0.2未満では0.18〜0.37、1以上では0.90〜0.92です。</figcaption>
+      </figure>
+      <h3>読み取れること</h3>
+      <ul>
+        <li><strong>DINOv2の特徴量には、異常傾向の情報が入っています。</strong>7クラスの正解率は最良で56%で、手作りの比較（Zernike当てはめ＋残差の場所別RMS、63%）に近い水準です。縮小画像の画素（31%）よりはずっと良く、DINOv2が形を捉えていることが分かります。</li>
+        <li><strong>Shot内の傾向は、DINOv2が最も得意です</strong>（AUC 0.97〜1.00、手作りの比較は0.94）。細かい繰り返し模様は、DINOv2がよく反応する「質感」に当たります。σ24の強い平滑化では模様が消え、0.87に下がります。</li>
+        <li><strong>線状の傷と扇形の段差は、Zernikeを引いた残差の画像にすると良くなります</strong>（0.85〜0.88 → 0.91）。Zernikeの混合という大きな背景を先に取り除くと、局所的な形が見えやすくなります。</li>
+        <li><strong>局所スポットと外周の跳ねは苦手です。</strong>局所スポットは一番弱い異常（比の中央値0.22）で、どの方法でもAUC 0.8前後に留まります。外周の跳ねは高次のZernikeに近い形なので、係数の当てはめ（0.97）の方が向いています。</li>
+        <li>渦は残差の画像では0.75に下がります。渦の大部分がZ1〜Z16の当てはめで引かれてしまうためです。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="response" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">05</span>
+        <div>
+          <p class="section-kicker">Feature response</p>
+          <h2>どの特徴量が何に反応するか</h2>
+        </div>
+      </div>
+
+      <h3>層による違い</h3>
+      <figure>
+        <img src="../results/figures/03_layer_trend.png" alt="層ごとの、Zernike係数のR²平均と異常傾向の正解率の折れ線グラフ" width="1164" height="476" loading="lazy">
+        <figcaption>図4　層による違い。左：Zernike係数のR²は浅い層ほど高い。右：異常傾向の正解率は深い層（第9層）ほど高い。実線がCLS、破線がパッチ平均です。</figcaption>
+      </figure>
+      <ul>
+        <li><strong>Zernikeモードの係数（連続的な量）は浅い層（第3〜6層）に多く残ります。</strong>測定値・σ8のCLSでは、第3層0.81 → 最終層0.54です。</li>
+        <li><strong>異常傾向の種類（形の違い）は深い層（第9〜12層）ほど見分けやすくなります。</strong>測定値・σ8のCLSでは、第3層47% → 第9〜12層55%です。</li>
+        <li>今のNotebookは最終層の特徴量だけを保存しています。モードの係数を重視するなら、浅い層の特徴量も保存すると有利です。</li>
+      </ul>
+
+      <h3>トークンによる違い</h3>
+      <figure>
+        <img src="../results/figures/04_token_comparison.png" alt="最終層のCLS、パッチ平均、register平均、register 1〜4ごとの、モードのR²と異常のAUCのヒートマップ" width="1282" height="470" loading="lazy">
+        <figcaption>図5　最終層のトークンごとの反応（測定値・σ8）。7種類のトークンの値はほぼ同じです。</figcaption>
+      </figure>
+      <p>
+        CLS、パッチ平均、register 4個は、どのモード・異常傾向にもほぼ同じように反応しました（差は多くの要因で0.05以内）。
+        registerの中では2番目がモードの係数にやや強い（X:Z2で0.58、CLSは0.39）程度で、特定のトークンが特定の傾向を受け持っている様子はありません。
+      </p>
+
+      <h3>次元ごとの反応</h3>
+      <figure>
+        <img src="../results/figures/05_dimensions_cls.png" alt="最終層CLSの384次元のうち、要因ごとに相関の大きい次元の相関のヒートマップと、1つの次元が反応する要因の数の棒グラフ" width="1603" height="1435" loading="lazy">
+        <figcaption>図6　最終層CLS（測定値・σ8）の次元ごとの相関。右端の「ノイズの大きさ」の列だけが濃く、各モード・各異常傾向の列はほとんどが薄い色です。</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>要因</th><th class="num">|相関|が0.3以上の次元の数（384次元中）</th><th class="num">最大の|相関|</th></tr></thead>
+          <tbody>
+            <tr><td>ノイズの大きさ</td><td class="num">191（残差の画像では271）</td><td class="num">0.82（0.91）</td></tr>
+            <tr><td>Shot内の傾向</td><td class="num">21（56）</td><td class="num">0.43（0.53）</td></tr>
+            <tr><td>渦</td><td class="num">8（0）</td><td class="num">0.37（0.19）</td></tr>
+            <tr><td>Y:Z4 ・ X:Z4 ・ Y:Z9</td><td class="num">13 ・ 6 ・ 5</td><td class="num">0.42 ・ 0.36 ・ 0.35</td></tr>
+            <tr><td>そのほかの13モード、外周の跳ね・局所スポット・線状の傷・扇形の段差</td><td class="num">0（残差の画像で線状の傷2、扇形の段差4）</td><td class="num">0.07〜0.33</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>一番強く反応するのはノイズの大きさです。</strong>半分以上の次元がノイズの大きさと連動しており、前回の検証で見た「ノイズの大きさで並んでしまう」問題は、多モード混合でも同じです。</li>
+        <li><strong>各モード・ほとんどの異常傾向は、1つの次元では読めません。</strong>多くの次元に少しずつ広がっているため、教師ありの回帰（多数の次元の組み合わせ）では読み出せても、個々の次元を見て「この次元はZ7」とは言えません。</li>
+        <li>はっきりした「専用の次元」を持つのは、Shot内の傾向とZ4・Z9（回転対称の模様）くらいです。</li>
+      </ul>
+
+      <h3>場所ごとの反応</h3>
+      <figure>
+        <img src="../results/figures/06_spatial_response.png" alt="異常傾向ごとに、異常の大きさの地図と、最終層パッチトークンの反応の地図を並べた図" width="1368" height="1460" loading="lazy">
+        <figcaption>図7　最終層のパッチトークン（16×16）の反応。異常なしのWaferで「Zernike係数 → パッチトークン」を学習し、その予測から外れた大きさを表示しています（1＝異常なしと同じ）。線状の傷や扇形の段差は場所が合う例もありますが、全体にまだらです。</figcaption>
+      </figure>
+      <p>
+        異常の大きさの地図と反応の地図の相関は、中央値で0.05〜0.19（Shot内の傾向は−0.2〜−0.3）と弱いものでした。
+        パッチトークンは場所の情報を持っていますが、多数のモードの混合とノイズの影響で、「異常のある場所だけが光る」ほどはっきりした反応にはなりませんでした。
+      </p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="clustering" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">06</span>
+        <div>
+          <p class="section-kicker">Clustering</p>
+          <h2>UMAP・HDBSCANで分類できるか</h2>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">ARI</th><th class="num">正解率</th><th class="num">ノイズ率</th><th class="num">クラスタ数</th><th class="num">強いモードとのNMI</th></tr></thead>
+          <tbody>
+            <tr><td>DINOv2 測定値・平滑化なし｜パッチ平均 最終層</td><td class="num">0.12</td><td class="num">16%</td><td class="num">68%</td><td class="num">8</td><td class="num">0.03</td></tr>
+            <tr><td>DINOv2 測定値・σ8｜パッチ平均 最終層</td><td class="num">0.04</td><td class="num">17%</td><td class="num">52%</td><td class="num">10</td><td class="num">0.08</td></tr>
+            <tr><td>DINOv2 測定値・σ24｜CLS 最終層</td><td class="num">0.03</td><td class="num">14%</td><td class="num">57%</td><td class="num">7</td><td class="num">0.14</td></tr>
+            <tr><td>DINOv2 Zernike残差・σ8｜パッチ平均 最終層</td><td class="num">0.09</td><td class="num">17%</td><td class="num">52%</td><td class="num">5</td><td class="num">0.01</td></tr>
+            <tr><td>DINOv2 Zernike残差・σ8｜パッチ平均 第6層（ノイズの大きさを除去）</td><td class="num">0.12</td><td class="num">19%</td><td class="num">60%</td><td class="num">4</td><td class="num">0.01</td></tr>
+            <tr><td>比較：Zernike当てはめ</td><td class="num">0.15</td><td class="num">35%</td><td class="num">34%</td><td class="num">17</td><td class="num">0.20</td></tr>
+            <tr><td>比較：Zernike当てはめ＋残差の場所別RMS</td><td class="num">0.15</td><td class="num">36%</td><td class="num">38%</td><td class="num">9</td><td class="num">0.03</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">ARI・正解率は異常傾向7クラスとの一致。HDBSCANは条件16通りから最良を選んだ値です。「強いモードとのNMI」は、クラスタが「最も強いモード（符号つき）」とどれだけ対応するか（1が完全、0が無関係）です。
+        「ノイズの大きさを除去」は、正解を使わずに残差のRMSでノイズの大きさを推定し、その影響を特徴量から引いたものです。</p>
+      <figure>
+        <img src="../results/figures/08_contingency.png" alt="正解の異常傾向とクラスタの対応表" width="743" height="476" loading="lazy">
+        <figcaption>図8　正解とクラスタの対応（DINOv2で最良の条件）。Shot内の傾向だけが1つのクラスタ（921枚）にまとまり、線状の傷と扇形の段差が同じクラスタに混ざり、残りは大半がノイズになりました。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/07_umap2d_best.png" alt="UMAP 2次元図。Shot内の傾向だけが離れた帯になり、ほかは1つの塊に混ざっている" width="1215" height="596" loading="lazy">
+        <figcaption>図9　UMAP 2次元図（DINOv2で最良の条件）。左の色が正解です。Shot内の傾向（茶色）だけが離れ、ほかの6クラスは1つの塊の中で混ざっています。</figcaption>
+      </figure>
+      <h3>読み取れること</h3>
+      <ul>
+        <li><strong>どの特徴量でも、異常傾向ごとの分類はできませんでした</strong>（ARI 0.15以下、ノイズ率34〜69%）。前回の検証のARI 0.90とは大きく違います。</li>
+        <li><strong>クラスタは「最も強いモード」とも対応していません</strong>（NMI 0.20以下）。多数のモードが連続的に混ざると、Waferは島に分かれず、なだらかに広がった1つの塊になります。HDBSCANは密度の濃い島を探す手法なので、島がなければ分けられません。</li>
+        <li><strong>まとまったのはShot内の傾向だけです。</strong>図8のとおり、1,428枚中921枚が1つのクラスタに入りました。ほかの傾向とはっきり違う「質感」を持つためです。</li>
+        <li>Zernike残差の画像やノイズの大きさの除去は、教師ありの読み出しでは効きましたが、教師なしの分類はわずかしか良くなりませんでした（ARI 0.09 → 0.12）。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="proposal" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">07</span>
+        <div>
+          <p class="section-kicker">Proposal</p>
+          <h2>量産での使い方の提案</h2>
+        </div>
+      </div>
+      <p>この結果から、量産データでは「DINOv2 → UMAP → HDBSCANで全部を自動で分類する」使い方は勧めません。代わりに、次のように役割を分けることを提案します。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>見たいもの</th><th>勧める方法</th><th>理由（この検証の結果）</th></tr></thead>
+          <tbody>
+            <tr><td>Zernikeで表せる成分（傾き・倍率・コマなど）</td><td>計測点にZernikeを当てはめた係数を、そのまま管理図などで見る</td><td>係数のR² 0.91・符号の正解率0.98以上で、DINOv2（0.54〜0.81）より正確</td></tr>
+            <tr><td>Zernikeで表せない異常（傷・段差・Shot内の傾向など）</td><td>Zernikeを引いた残差を画像にし、DINOv2の特徴量を取る</td><td>線状の傷・扇形の段差・Shot内の傾向でAUC 0.91〜0.99</td></tr>
+            <tr><td>異常の種類の判定</td><td>正解を付けたWaferで、DINOv2の特徴量に簡単な分類器（ロジスティック回帰など）を学習させる</td><td>教師ありなら7クラスで56%（強い異常では90%以上）。教師なしのクラスタはARI 0.12</td></tr>
+            <tr><td>見たことのない異常の発見</td><td>正常なWaferの特徴量からの離れ具合（距離）で、異常の候補を拾って人が確認する</td><td>クラスタに頼らず、正常との違いだけを見る（この方法の効き目は未検証）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>ノイズの大きさの影響を必ず抑える</strong>：特徴量の半分以上がノイズの大きさに反応します。Waferごとのノイズ（残差のRMSなど）で補正するか、比べるWaferのノイズの大きさをそろえます。</li>
+        <li><strong>局所スポットや弱い異常（Zernike混合の2割未満）は、この方法では拾えないと考えてください</strong>。計測点の密度を上げる、局所的な異常専用の判定を足す、などが必要です。</li>
+        <li>UMAPとHDBSCANは、正解のないデータを眺めて「まとまっている集団があるか」を探す補助として使うのが現実的です。今回のShot内の傾向のように、はっきり違う傾向だけが島として見つかります。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="limitations" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">08</span>
+        <div>
+          <p class="section-kicker">Limitations</p>
+          <h2>注意点と残課題</h2>
+        </div>
+      </div>
+      <ul>
+        <li><strong>混ぜ方・強さは仮定です。</strong>量産データでモードの強さがどう分布するか（どのモードが常に強いか、相関があるか）で結果は変わります。実データの係数の分布が分かれば、それに合わせて作り直せます。</li>
+        <li><strong>1枚に異常は1種類だけです。</strong>複数の異常が同時に起きる場合は未検証です。</li>
+        <li><strong>読み出しは線形の判定だけです。</strong>勾配ブースティングなど非線形の判定を使えば、正解率は上がる可能性があります。</li>
+        <li><strong>DINOv2は重みを固定したまま使っています。</strong>Wafer画像で追加学習（ファインチューニング）すれば反応は変わる可能性がありますが、正解付きのデータが必要です。</li>
+        <li><strong>HDBSCANの条件は正解を見て選んだので、表の値は甘めです。</strong>それでもARIは0.15以下でした。</li>
+        <li><strong>実データとWindowsでは未確認です。</strong>この検証はMac（MPS）で行いました。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="reproduce" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">09</span>
+        <div>
+          <p class="section-kicker">Reproduce</p>
+          <h2>再実行の方法</h2>
+        </div>
+      </div>
+      <p>リポジトリの <code>.venv</code> を使い、<code>validation/zernike_mixed</code> フォルダで順に実行します。乱数は固定しているので、同じ結果になります。画像化などの共通部品は <code>validation/zernike_synthetic/common.py</code> を使います。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>スクリプト</th><th>内容</th><th class="num">時間（Mac）</th></tr></thead>
+          <tbody>
+            <tr><td><code>m1_generate.py</code></td><td>量産想定の合成Wafer 1万枚、正解表、Zernike残差、例の図</td><td class="num">約10秒</td></tr>
+            <tr><td><code>m2_extract.py</code></td><td>4通りの画像化と、DINOv2の層・トークンごとの特徴量の取り出し</td><td class="num">約21分</td></tr>
+            <tr><td><code>m3_evaluate.py</code></td><td>読み出し、次元・場所ごとの反応、UMAP・HDBSCAN、図と表</td><td class="num">約10分</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        大きな中間ファイル（測定値・特徴量・パッチトークン・UMAPの結果、約1.4GB）は <code>work/</code> に保存され、Gitには登録しません。
+        表と図は <code>results/</code> に保存されます。設定は <code>mixed_common.py</code> の <code>MixedConfig</code> にまとめています。
+      </p>
+    </section>
+
+    <footer class="page-footer">
+      <p>量産想定の合成データ検証レポート · dinov2-eval-env/validation/zernike_mixed/report</p>
+      <p>作成日: 2026/12/13 · 版: 1.0</p>
+    </footer>
+  </main>
+
+  <button id="back-to-top" class="back-to-top" type="button" aria-label="ページ上部へ戻る">
+    <span aria-hidden="true">↑</span>
+    トップへ戻る
+  </button>
+</body>
+</html>
