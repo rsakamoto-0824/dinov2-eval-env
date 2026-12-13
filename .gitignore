@@ -13,3 +13,4 @@ notebooks/data/
 # 合成データ検証の大きな中間ファイル
 validation/zernike_synthetic/work/
 validation/zernike_mixed/work/
+validation/shot4_channels/work/

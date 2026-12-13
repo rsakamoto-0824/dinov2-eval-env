@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ショット4点計測の合成Waferで、DINOv2に入れる画像をマークごとに分ける場合と分けない場合を、面内傾向のグループ分けと異常検知の2つの目的で比べたレポート。">
+  <title>ショット4点計測：マークごとにチャネルを分ける場合と分けない場合の比較</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="procedure-guide.css">
+  <script src="procedure-guide.js" defer></script>
+  <style>
+    /* レポート用の追加（図と数値の強調） */
+    figure { margin: 18px 0; }
+    figure img { display: block; max-width: 100%; height: auto; border: 1px solid #d9e0ea; border-radius: 8px; background: #fff; }
+    figcaption { margin-top: 6px; font-size: 13px; color: #4a5a70; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tr.best td { background: #eef6ee; font-weight: 600; }
+    .key-number { font-size: 22px; font-weight: 700; color: #10233f; display: block; }
+  </style>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main-content">本文へ移動</a>
+
+  <button id="toc-toggle" class="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false">
+    <span aria-hidden="true">☰</span> 目次
+  </button>
+
+  <aside id="sidebar" class="sidebar" aria-label="目次">
+    <div class="sidebar-header">
+      <p class="eyebrow">Validation Report</p>
+      <p class="sidebar-title">ショット4点の比較</p>
+      <p class="sidebar-subtitle">マークごとに分ける／分けない</p>
+    </div>
+    <nav>
+      <ol class="toc-list">
+        <li><a href="#summary">1. 結論</a></li>
+        <li><a href="#design">2. 検証の作り方</a></li>
+        <li><a href="#grouping">3. グループ分け</a></li>
+        <li><a href="#detection">4. 異常検知</a></li>
+        <li><a href="#settings">5. 層・トークン・平滑化の選び方</a></li>
+        <li><a href="#proposal">6. 量産での使い方の提案</a></li>
+        <li><a href="#limitations">7. 注意点と残課題</a></li>
+        <li><a href="#reproduce">8. 再実行の方法</a></li>
+      </ol>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="status-dot" aria-hidden="true"></span>
+      合成データのみ使用
+    </div>
+  </aside>
+  <div id="sidebar-overlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+  <main id="main-content" class="main-content">
+    <header class="hero">
+      <div class="hero-content">
+        <p class="eyebrow">Validation Report · Synthetic Data</p>
+        <h1>ショット4点計測での比較<br><span>マークごとにチャネルを分ける場合と分けない場合</span></h1>
+        <p class="hero-lead">
+          1 Shotあたり4点（4マーク）を計測した合成Wafer 5,200枚で、DINOv2に入れる画像の作り方を3通り比べました。
+          目的は「重ね合わせの面内傾向のグループ分け」と「異常傾向の検知」の2つです。合成Waferには、Wafer面の傾向（Zernike 10〜16モードの混合）とShot成分（Shot内の倍率・回転など）の両方を入れています。
+        </p>
+        <div class="hero-badges" aria-label="文書情報">
+          <span>Wafer: 5,200枚（正常4,000＋異常1,200）</span>
+          <span>モデル: dinov2_vits14_reg（重み固定）</span>
+          <span>作成日: 2026/12/13</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============================================================ -->
+    <section id="summary" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">01</span>
+        <div>
+          <p class="section-kicker">Summary</p>
+          <h2>結論</h2>
+        </div>
+      </div>
+
+      <div class="card-grid three-columns">
+        <article class="feature-card">
+          <span class="card-label">Grouping</span>
+          <h3>分けると、グループ分けがはっきり良くなる</h3>
+          <p><span class="key-number">ARI 0.71 → 0.99</span>UMAP＋HDBSCANの一致度。まとめた画像（A）は、Shot成分の形だけが違うグループを取り違えます。マークごと（B）とShot成分に分解（C）はほぼ完全に分かれました。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Detection</span>
+          <h3>Shot内の異常は、分けると拾いやすい</h3>
+          <p><span class="key-number">AUC 0.64 → 0.76〜0.77</span>Shot内（マーク間）にしか出ない異常3種の平均。異常がWafer成分の0.5〜0.8倍の大きさのとき、BとCは誤報1%で58〜71%を拾います（Aは18%）。</p>
+        </article>
+        <article class="feature-card">
+          <span class="card-label">Caution</span>
+          <h3>異常検知そのものはまだ弱い</h3>
+          <p><span class="key-number">全体の検出率 6〜22%</span>誤報1%のとき。正常なWafer同士のばらつきが大きく、正解を使わない検知ではどの方法も見逃しが多くなります。Wafer面の異常は数値のZernike当てはめの方が強い（AUC 0.87）です。</p>
+        </article>
+      </div>
+
+      <ul>
+        <li><strong>マークを1枚にまとめると、Shot内の傾向は「細かい市松模様」になり、DINOv2では捉えにくくなります。</strong>
+          平滑化（σ8）をかけると、この模様が消えてShot成分の情報がさらに失われます（Shot成分の形の近傍一致率 0.93 → 0.81）。</li>
+        <li><strong>マークごとの画像は「つなげる」ことが大事です。</strong>4枚の特徴量を平均すると、マーク間の差が打ち消されて、まとめた画像（A）より悪くなりました（UMAP＋HDBSCANのARI 0.60）。</li>
+        <li><strong>Shot成分に分解（C）は、マークごと（B）と同等以上で、画像は半分（2枚）で済みます。</strong>グループ分けではCが最良（k-meansでもARI 0.96）、Shot内の異常の検知もBと同じ水準でした。</li>
+        <li><strong>グループ分けは、この合成データでは数値のZernike当てはめでも高い一致度（ARI 0.95〜0.98）になります。</strong>グループの違いがはっきりした設定なので、DINOv2の優位性を示すものではありません。DINOv2を使うなら、画像の作り方をBかCにすることが条件です。</li>
+        <li><strong>勧める構成</strong>（<a href="#proposal">第6章</a>）：グループ分けはC（σ8・第3〜6層）。異常検知は、Wafer面の異常を数値のZernike当てはめ、Shot内の異常をCかBのDINOv2特徴量で見る2本立てにします。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="design" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">02</span>
+        <div>
+          <p class="section-kicker">Design</p>
+          <h2>検証の作り方</h2>
+        </div>
+      </div>
+
+      <h3>合成Wafer</h3>
+      <p>計測レイアウトは、これまでの検証と同じです（Shotピッチ 26×33mm、Shot内の4マークは中心から ±10mm・±14mm、71 Shot・280点）。各点のずれは次の和です。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>成分</th><th>作り方</th><th class="num">大きさ（RMS、中央値）</th></tr></thead>
+          <tbody>
+            <tr><td>Wafer成分</td><td>グループの基本形（16モードから12個、2〜8nm）を0.7〜1.3倍し、Waferごとにランダムな混合（10〜16モード、0.3〜3nm、符号もランダム）を足す</td><td class="num">7.0nm</td></tr>
+            <tr><td>Shot成分</td><td>Shotごとの1次の項（倍率・回転・直交度）。グループの基本形を0.7〜1.3倍し、Waferごと・Shotごとの揺らぎを足す</td><td class="num">2.8nm</td></tr>
+            <tr><td>ホワイトノイズ</td><td>Waferごとに標準偏差0.5〜3nmの一様乱数</td><td class="num">1.8nm（標準偏差）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        正常なWaferは<strong>8グループ</strong>（各500枚）です。Wafer成分の基本形が4種、Shot成分の基本形が2種（倍率が主で外周ほど大きい形／回転が主でX方向に傾く形）の組み合わせです。
+        グループ0と1、2と3、4と5、6と7は、<strong>Wafer成分が同じでShot成分の形だけが違います</strong>。ここを見分けられるかが、マークの情報を使えているかの目安になります。
+      </p>
+      <p>異常は8種類（各150枚）で、ランダムなグループの正常なWaferに重ねました。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>異常</th><th>形</th><th class="num">異常のRMS（中央値）</th></tr></thead>
+          <tbody>
+            <tr><td>外周の跳ね</td><td>Wafer面：半径の75%より外側だけ、半径方向に急に跳ねる</td><td class="num">1.6nm</td></tr>
+            <tr><td>局所スポット</td><td>Wafer面：1か所（幅15〜30mm）だけ決まった向きにずれる</td><td class="num">1.0nm</td></tr>
+            <tr><td>線状の傷</td><td>Wafer面：直線に沿った細い帯が、帯と直角の向きにずれる</td><td class="num">1.9nm</td></tr>
+            <tr><td>扇形の段差</td><td>Wafer面：60〜120°の扇形の範囲だけ一様にずれる</td><td class="num">3.1nm</td></tr>
+            <tr><td>渦</td><td>Wafer面：中ほどが最も強い回転</td><td class="num">5.1nm</td></tr>
+            <tr><td>一部のShotだけShot内が崩れる</td><td>Shot内：半径30〜50mmの範囲のShotだけ、Shot内の倍率・回転が跳ねる（Shot中心はずれない）</td><td class="num">1.8nm</td></tr>
+            <tr><td>特定マークだけずれる</td><td>Shot内：1つのマーク番号だけ、全Shotで同じ向きに2〜6nmずれる（マークの劣化を想定）</td><td class="num">2.0nm</td></tr>
+            <tr><td>全ShotのShot内が大きい</td><td>Shot内：全Shotで、Shot内の倍率・回転が正常の範囲を超える</td><td class="num">3.9nm</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>比べた画像の作り方</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>画像化</th><th>中身</th><th class="num">1 Waferの画像</th><th class="num">特徴量の次元</th></tr></thead>
+          <tbody>
+            <tr><td>A まとめる</td><td>全マークの点を1枚のWafer Mapにする（今のNotebookと同じ）</td><td class="num">1枚</td><td class="num">384</td></tr>
+            <tr><td>B マークごと（つなげる）</td><td>マーク番号ごとに1枚ずつWafer Mapにし、4枚の特徴量を横につなげる</td><td class="num">4枚</td><td class="num">1,536</td></tr>
+            <tr><td>B マークごと（平均）</td><td>同じ4枚の特徴量を平均する</td><td class="num">4枚</td><td class="num">384</td></tr>
+            <tr><td>C Shot成分に分解</td><td>Shotごとに4点へ1次の式を当てはめ、「Shot中心のずれ」と「Shot内の倍率・回転・直交度」の2枚にする</td><td class="num">2枚</td><td class="num">768</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        どの画像も赤・緑・青の3色に値を割り当てます（A・Bは X・Y・大きさ、Cの2枚目は 倍率・回転・直交度）。色の範囲は正常なWaferの1〜99パーセンタイルで固定し、マーク間の差がそのまま色の差になるようにしました。
+        平滑化はσ0（なし）とσ8画素の2通り、DINOv2の特徴量は第3・6・9・12層のCLSとパッチ平均を取り出しました。比較として、画像を使わない数値の特徴量（Zernike Z1〜Z16の当てはめ係数）も3通り用意しました。
+      </p>
+      <figure>
+        <img src="../results/figures/01_views.png" alt="異常なしと4種類の異常について、A・Bの4枚・Cの2枚の画像を並べた図" width="1690" height="1308" loading="lazy">
+        <figcaption>図1　画像化の例。Aの画像には、Shot内の傾向が細かい市松模様として出ます。Bでは「特定マークだけずれる」がマーク3の色の違いとして、Cの右では「全ShotのShot内が大きい」が全面の色の違いとして見えます。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/01_groups.png" alt="8グループの正常なWaferを、Aの画像とCのShot内の画像で並べた図" width="1144" height="1181" loading="lazy">
+        <figcaption>図2　正常なWaferの8グループ（σ8）。上2段がShot成分の形0、下2段が形1です。Aの画像（1・3段目）は同じ列でほとんど同じに見えますが、CのShot内の画像（2・4段目）では違いが出ます。</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="grouping" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">03</span>
+        <div>
+          <p class="section-kicker">Grouping</p>
+          <h2>グループ分け</h2>
+        </div>
+      </div>
+      <p>
+        正常なWafer 4,000枚で、正解のグループと同じまとまりができるかを見ました。指標は、近い10枚のうち同じグループの割合（近傍の一致率）、k-meansとUMAP＋HDBSCANのARI（1が完全一致、0が偶然と同じ）です。
+        各画像化について、層・トークン・平滑化の中で近傍の一致率が最も高い組を選んでいます（同じデータで選ぶので少し甘めの値です）。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">近傍の一致率</th><th class="num">うちShot成分の形</th><th class="num">k-means ARI</th><th class="num">UMAP＋HDBSCAN ARI</th></tr></thead>
+          <tbody>
+            <tr><td>A まとめる（σ0・第6層・CLS）</td><td class="num">0.92</td><td class="num">0.93</td><td class="num">0.59</td><td class="num">0.71</td></tr>
+            <tr><td>B マークごと・つなげる（σ8・第6層・CLS）</td><td class="num">0.97</td><td class="num">0.98</td><td class="num">0.81</td><td class="num">0.99</td></tr>
+            <tr><td>B マークごと・平均（σ8・第6層・CLS）</td><td class="num">0.69</td><td class="num">0.70</td><td class="num">0.37</td><td class="num">0.60</td></tr>
+            <tr class="best"><td>C Shot成分に分解（σ8・第3層・パッチ平均）</td><td class="num">0.99</td><td class="num">0.99</td><td class="num">0.96</td><td class="num">0.99</td></tr>
+            <tr><td>数値：Zernike 全点まとめて</td><td class="num">0.97</td><td class="num">0.97</td><td class="num">0.98</td><td class="num">0.98</td></tr>
+            <tr><td>数値：Zernike マークごと</td><td class="num">0.91</td><td class="num">0.91</td><td class="num">0.97</td><td class="num">0.95</td></tr>
+            <tr><td>数値：Shot分解（Shot中心のZernike＋Shot内の項）</td><td class="num">0.92</td><td class="num">0.92</td><td class="num">0.60</td><td class="num">0.98</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <img src="../results/figures/02_grouping.png" alt="画像化ごとの最良の組について、近傍の一致率・k-meansとHDBSCANのARI・教師ありの正解率を並べた棒グラフ" width="1567" height="598" loading="lazy">
+        <figcaption>図3　グループ分けの指標。Wafer成分の形はどの方法でもほぼ完全に分かれ（0.98以上）、差はShot成分の形で出ます。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/06_umap_groups.png" alt="A・B・C・数値のShot分解について、正常なWaferのUMAP 2次元の散布図をグループで色分けした図" width="1898" height="500" loading="lazy">
+        <figcaption>図4　正常なWaferのUMAP（2次元）。Aでは0と1、2と3のようにShot成分だけが違うグループがくっついて1つの島になります。BとCでは8つの島に分かれます。</figcaption>
+      </figure>
+      <h3>読み取れること</h3>
+      <ul>
+        <li><strong>まとめた画像（A）の弱点は、Shot成分の形の違いです。</strong>Wafer成分の形は分かりますが、Shot成分だけが違うグループの取り違えが残り、HDBSCANでは隣のグループと1つにまとまります（ARI 0.71）。</li>
+        <li><strong>マークごと（B）とShot成分に分解（C）は、8グループがほぼ完全に分かれました（ARI 0.99）。</strong>マーク間の差を別々の画像にすることで、Shot内の傾向がWafer面の模様として見えるようになるためです。</li>
+        <li><strong>マークごとの特徴量を平均してはいけません。</strong>マーク間の差が打ち消され、Shot成分の情報がほぼ消えます（近傍の一致率 0.69）。</li>
+        <li>数値の特徴量でも高い一致度になるのは、この合成データのグループの違いがはっきりしているためです。実データでグループの違いが小さい場合の比較は、まだしていません。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="detection" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">04</span>
+        <div>
+          <p class="section-kicker">Anomaly detection</p>
+          <h2>異常検知</h2>
+        </div>
+      </div>
+      <p>
+        正解を使わない方法で比べました。正常なWaferの半分を「基準」にし、残りの正常なWaferと異常なWaferを「基準の中で近い10枚までの平均距離」で採点します（距離を測る前に標準化と主成分分析で50次元に縮めます）。半分を入れ替えて2回行い、平均しました。
+        各画像化について、層・トークン・平滑化の中で種類ごとのAUCの平均が最も高い組を選んでいます。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特徴量</th><th class="num">Wafer面の異常 AUC平均</th><th class="num">Shot内の異常 AUC平均</th><th class="num">全体の検出率（誤報1%）</th></tr></thead>
+          <tbody>
+            <tr><td>A まとめる（σ8・第6層・パッチ平均）</td><td class="num">0.68</td><td class="num">0.64</td><td class="num">6%</td></tr>
+            <tr><td>B マークごと・つなげる（σ8・第3層・CLS）</td><td class="num">0.67</td><td class="num">0.76</td><td class="num">15%</td></tr>
+            <tr><td>B マークごと・平均（σ8・第6層・パッチ平均）</td><td class="num">0.72</td><td class="num">0.59</td><td class="num">11%</td></tr>
+            <tr><td>C Shot成分に分解（σ8・第3層・パッチ平均）</td><td class="num">0.68</td><td class="num">0.77</td><td class="num">16%</td></tr>
+            <tr class="best"><td>数値：Zernike 全点まとめて</td><td class="num">0.87</td><td class="num">0.64</td><td class="num">22%</td></tr>
+            <tr><td>数値：Zernike マークごと</td><td class="num">0.66</td><td class="num">0.56</td><td class="num">4%</td></tr>
+            <tr><td>数値：Shot分解</td><td class="num">0.82</td><td class="num">0.64</td><td class="num">14%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <img src="../results/figures/04_detection_auc.png" alt="異常の種類ごとのAUCを、特徴量ごとに並べたヒートマップ" width="1476" height="644" loading="lazy">
+        <figcaption>図5　異常の種類ごとのAUC。左の5列がWafer面の異常、右の3列がShot内（マーク間）の異常です。</figcaption>
+      </figure>
+      <figure>
+        <img src="../results/figures/05_detection_by_strength.png" alt="異常の大きさごとの検出率の折れ線グラフ。左がWafer面の異常、右がShot内の異常" width="1280" height="476" loading="lazy">
+        <figcaption>図6　異常の大きさ（異常のRMS ÷ Wafer成分のRMS）ごとの、誤報1%での検出率。Shot内の異常では、BとCがAを大きく上回ります。</figcaption>
+      </figure>
+      <h3>読み取れること</h3>
+      <ul>
+        <li><strong>Shot内の異常は、マークを分けると拾いやすくなります。</strong>3種の平均AUCは A 0.64 に対して B 0.76・C 0.77。異常がWafer成分の0.5〜0.8倍の大きさのとき、誤報1%での検出率は A 18% に対して B 58%・C 71% です（0.8倍を超えると A 60%、B・C 92%）。
+          特に「全ShotのShot内が大きい」は B 0.90・C 0.94 で、ほぼ拾えます。</li>
+        <li><strong>苦手なShot内の異常もあります。</strong>「一部のShotだけShot内が崩れる」は最良でもAUC 0.71（C）、「特定マークだけずれる」は最良でも0.75（平滑化なしのA）でした。
+          マークの劣化のように1つのマークだけが動く異常は、画像より「マークごとの平均ずれ」のような専用の数値で見る方が確実です。</li>
+        <li><strong>Wafer面の異常は、画像化を変えても良くなりません。</strong>数値のZernike当てはめ（AUC 0.87）がDINOv2（0.67〜0.72）を上回ります。局所スポット（0.51〜0.55）と外周の跳ね（0.56〜0.63）はDINOv2ではほぼ拾えませんでした。</li>
+        <li><strong>全体として、正解を使わない検知はまだ弱い水準です。</strong>正常なWafer同士のばらつき（グループの違い、10〜16モードの混合、Shot成分の揺らぎ）が異常より大きいためです。
+          採点の方法を主成分の残差（SPE）に変えると、DINOv2ではAUCの平均が0.02〜0.06上がりましたが、画像化どうしの順位は変わりませんでした。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="settings" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">05</span>
+        <div>
+          <p class="section-kicker">Settings</p>
+          <h2>層・トークン・平滑化の選び方</h2>
+        </div>
+      </div>
+      <figure>
+        <img src="../results/figures/03_layer_heatmaps.png" alt="画像化と平滑化の組（行）と、層とトークンの組（列）ごとの、近傍の一致率・Shot成分の形の一致率・異常検知のAUC平均のヒートマップ" width="2099" height="654" loading="lazy">
+        <figcaption>図7　すべての組の比較。左：グループの近傍一致率、中：Shot成分の形の近傍一致率、右：異常の種類ごとのAUCの平均。</figcaption>
+      </figure>
+      <ul>
+        <li><strong>層は浅い方（第3〜6層）が良く、最終層（第12層）が一番悪くなりました。</strong>グループ分けも異常検知も同じ傾向で、前回の検証（モードの係数は浅い層ほど読み出しやすい）と合っています。今のNotebookは最終層だけを保存しています。</li>
+        <li><strong>平滑化は、Aでは逆効果、BとCでは効果があります。</strong>Aではσ8でShot内の市松模様が消え、Shot成分の情報が失われます（0.93 → 0.81）。B・Cは画像の中にShot内の模様が無いので、平滑化でノイズだけが減ります。</li>
+        <li><strong>CLSとパッチ平均の差は小さく、</strong>組によって入れ替わります。どちらか一方に決めて構いません。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="proposal" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">06</span>
+        <div>
+          <p class="section-kicker">Proposal</p>
+          <h2>量産での使い方の提案</h2>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>目的</th><th>勧める構成</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td>面内傾向のグループ分け</td><td>C Shot成分に分解（σ8・第3〜6層）→ UMAP＋HDBSCAN</td><td>Shot成分の違いまで分かれ、画像はBの半分。k-meansでも安定</td></tr>
+            <tr><td>Wafer面の異常の検知</td><td>Shot中心のずれにZernikeを当てはめた係数で、正常からの離れ具合を見る</td><td>DINOv2より強い（AUC 0.82〜0.87）</td></tr>
+            <tr><td>Shot内の異常の検知</td><td>CかB（つなげる）のDINOv2特徴量で、正常からの離れ具合を見る</td><td>数値の係数より強い（AUC 0.76〜0.77 対 0.64）</td></tr>
+            <tr><td>特定マークの劣化</td><td>マークごとの平均ずれ・マーク間の差を、専用の数値として管理図で見る</td><td>画像ではどの方法もAUC 0.75以下</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>まとめた画像（A）のままでは、Shot成分を使ったグループ分けやShot内の異常の検知には向きません。</strong>ショット4点の計測を使うなら、Notebookの画像化をCかBに変えることを勧めます。</li>
+        <li>正解の付いたWafer（過去の不具合事例など）が集まれば、正解を使って学習した判定の方が見逃しは少なくなります。参考までに、グループ分けを正解で学習した場合の正解率はどの方法でも0.95以上でした。</li>
+        <li>計算時間は画像の枚数に比例します（5,200枚・σ8で A 2分、C 5分、B 9分。MacのMPS）。CはBの約半分です。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="limitations" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">07</span>
+        <div>
+          <p class="section-kicker">Limitations</p>
+          <h2>注意点と残課題</h2>
+        </div>
+      </div>
+      <ul>
+        <li><strong>合成データだけの結果です。</strong>グループの違い、Shot成分の形、異常の形と大きさは仮定です。実データの係数やShot成分の分布が分かれば、それに合わせて作り直せます。</li>
+        <li><strong>グループの違いがはっきりした設定です。</strong>グループ間の差が小さい場合や、グループ数が分からない場合の比較はしていません。</li>
+        <li>層・トークン・平滑化は、評価と同じデータで最良の組を選んでいるため、値は少し甘めです。画像化どうしの比較は同じ条件で行っています。</li>
+        <li>Shot内の項は1次（倍率・回転・直交度）だけです。4点ではそれ以上の項は当てはめられません。Shot内の2次の傾向（台形など）があると、Cの2枚目には残差として混ざります。</li>
+        <li>Cでは、Shotごとの当てはめにマークが3点以上必要です。今回のレイアウトでは外周の4 Shotが3点、残り67 Shotが4点で、全71 Shotを使えました。レイアウトによっては外周のShotが抜けます。</li>
+        <li>実データとWindowsでは確認していません。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="reproduce" class="content-section">
+      <div class="section-heading">
+        <span class="section-number">08</span>
+        <div>
+          <p class="section-kicker">Reproduce</p>
+          <h2>再実行の方法</h2>
+        </div>
+      </div>
+      <p>リポジトリの <code>.venv</code> を使い、<code>validation/shot4_channels</code> フォルダで順に実行します。乱数は固定しているので、同じ結果になります。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>スクリプト</th><th>内容</th><th class="num">時間（Mac）</th></tr></thead>
+          <tbody>
+            <tr><td><code>s1_generate.py</code></td><td>合成Wafer 5,200枚、正解表、色の範囲、画像化の例の図</td><td class="num">約5秒</td></tr>
+            <tr><td><code>s2_extract.py</code></td><td>A・B・C × σ0・σ8 の画像化と、DINOv2の層・トークンごとの特徴量</td><td class="num">約26分</td></tr>
+            <tr><td><code>s3_evaluate.py</code></td><td>グループ分けと異常検知の評価、図と表</td><td class="num">約3分</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        中間ファイル（測定値・特徴量・UMAPの結果）は <code>work/</code> に保存され、Gitには登録しません。表と図は <code>results/</code> に保存されます。
+        すべての組の数値は <code>results/all_feature_sets.csv</code> にあります。設定は <code>shot4_common.py</code> の <code>Shot4Config</code> にまとめています。
+      </p>
+    </section>
+
+    <footer class="page-footer">
+      <p>ショット4点チャネル比較レポート · dinov2-eval-env/validation/shot4_channels/report</p>
+      <p>作成日: 2026/12/13 · 版: 1.0</p>
+    </footer>
+  </main>
+
+  <button id="back-to-top" class="back-to-top" type="button" aria-label="ページ上部へ戻る">
+    <span aria-hidden="true">↑</span>
+    トップへ戻る
+  </button>
+</body>
+</html>
