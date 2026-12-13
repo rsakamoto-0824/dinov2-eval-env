@@ -1,8 +1,8 @@
 {
-  "seed": 20261215,
-  "learning_lots_per_cell": 10,
+  "seed": 20261216,
+  "learning_lots_per_cell": 6,
   "learning_wafers_per_lot": 8,
-  "production_lots": 720,
+  "production_lots": 1200,
   "wafers_per_lot": 25,
   "measured_per_lot": 2,
   "exposure_n_modes": 12,
@@ -29,6 +29,7 @@
   "exposure_drift_sd_nm": 0.04,
   "process_drift_sd_nm": 0.02,
   "drift_memory": 0.98,
+  "anneal_h2_shot_mag_ppm": 0.06,
   "ewma_lambda": 0.4,
   "fb_zernike_terms": [
     1,
